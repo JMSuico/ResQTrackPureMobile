@@ -40,7 +40,10 @@ import { ApiError } from '@/api/apiClient';
 import { register as registerAccount } from '@/api/authApi';
 import {
   analyzeFacialGeometry,
+  detectRoboflowFace,
+  detectRoboflowId,
   extractOcrMultipart,
+  type RoboflowPredictionItem,
 } from '@/api/identityApi';
 import { ClayButton } from '@/components/ui/ClayButton';
 import { ClayCard } from '@/components/ui/ClayCard';
@@ -162,6 +165,9 @@ const RegisterScreen: React.FC = () => {
   >('LOCKED');
   const [idStatusMessage, setIdStatusMessage] = useState<string | null>(null);
   const [idVerificationToken, setIdVerificationToken] = useState<string | null>(null);
+  const [roboflowIdPredictions, setRoboflowIdPredictions] = useState<RoboflowPredictionItem[]>([]);
+  const [roboflowIdDataset, setRoboflowIdDataset] = useState<string | null>(null);
+  const [roboflowIdCacheHit, setRoboflowIdCacheHit] = useState<boolean>(false);
 
   const [personalInfo, setPersonalInfo] = useState<PersonalInfoForm>({
     firstName: '',
@@ -191,6 +197,7 @@ const RegisterScreen: React.FC = () => {
   const [faceMatchScore, setFaceMatchScore] = useState<number | null>(null);
   const [faceStatusMessage, setFaceStatusMessage] = useState<string | null>(null);
   const [facePassed, setFacePassed] = useState<boolean>(false);
+  const [roboflowFaceBadge, setRoboflowFaceBadge] = useState<string | null>(null);
 
   // Phase 04: Auth + Dual Legal Certifications (RA 10173 + Affidavit)
   const [displayName, setDisplayName] = useState<string>('');
@@ -280,6 +287,9 @@ const RegisterScreen: React.FC = () => {
     setIdVerificationToken(null);
     setIdVerificationStatus('LOCKED');
     setIdStatusMessage(null);
+    setRoboflowIdPredictions([]);
+    setRoboflowIdDataset(null);
+    setRoboflowIdCacheHit(false);
   };
 
   const handleVerifyDualSideIds = async (): Promise<void> => {
@@ -296,20 +306,43 @@ const RegisterScreen: React.FC = () => {
     setIdStatusMessage(null);
 
     try {
-      const ocr = await extractOcrMultipart({
-        frontImage: {
-          uri: idFrontDataUrl,
-          name: 'gov-id-front.jpg',
-          type: 'image/jpeg',
-        },
-        backImage: {
-          uri: idBackDataUrl,
-          name: 'gov-id-back.jpg',
-          type: 'image/jpeg',
-        },
-        idType,
-        requireDualSide: true,
-      });
+      const [ocrResult, rfIdResult] = await Promise.allSettled([
+        extractOcrMultipart({
+          frontImage: {
+            uri: idFrontDataUrl,
+            name: 'gov-id-front.jpg',
+            type: 'image/jpeg',
+          },
+          backImage: {
+            uri: idBackDataUrl,
+            name: 'gov-id-back.jpg',
+            type: 'image/jpeg',
+          },
+          idType,
+          requireDualSide: true,
+        }),
+        detectRoboflowId({
+          imageDataUrl: idFrontDataUrl,
+          selectedIdType: idType,
+        }),
+      ]);
+
+      if (rfIdResult.status === 'fulfilled' && rfIdResult.value.success) {
+        setRoboflowIdPredictions(
+          Array.isArray(rfIdResult.value.predictions) ? rfIdResult.value.predictions : []
+        );
+        setRoboflowIdCacheHit(Boolean(rfIdResult.value.cacheHit));
+        setRoboflowIdDataset(
+          rfIdResult.value.topClass
+            ? `Roboflow ID: ${rfIdResult.value.topClass}`
+            : 'Roboflow Philippine IDs'
+        );
+      }
+
+      if (ocrResult.status === 'rejected') {
+        throw ocrResult.reason;
+      }
+      const ocr = ocrResult.value;
 
       if (!ocr.success && !ocr.requiresPendingManualReview) {
         setIdVerificationStatus('REJECTED');
@@ -389,21 +422,37 @@ const RegisterScreen: React.FC = () => {
     setFaceStatusMessage(null);
 
     try {
-      const response = await analyzeFacialGeometry({
-        centerFrameBase64: result.framesBase64[0],
-        rightFrameBase64: result.framesBase64[1],
-        leftFrameBase64: result.framesBase64[2],
-        blinkFrameBase64: result.framesBase64[3],
-        centerFrameDataUrl: result.centerFrameDataUrl,
-        totalCachedFrames: result.framesBase64.length,
-        samplingFps: 30,
-        poseFramesJson: result.poseFramesJson,
-        frontIdImageBase64: idFrontDataUrl
-          ? stripDataUrlToBase64(idFrontDataUrl)
-          : undefined,
-        frontIdDataUrl: idFrontDataUrl ?? undefined,
-        idVerificationToken: idVerificationToken ?? undefined,
-      });
+      const [geomResult, rfFaceResult] = await Promise.allSettled([
+        analyzeFacialGeometry({
+          centerFrameBase64: result.framesBase64[0],
+          rightFrameBase64: result.framesBase64[1],
+          leftFrameBase64: result.framesBase64[2],
+          blinkFrameBase64: result.framesBase64[3],
+          centerFrameDataUrl: result.centerFrameDataUrl,
+          totalCachedFrames: result.framesBase64.length,
+          samplingFps: 30,
+          poseFramesJson: result.poseFramesJson,
+          frontIdImageBase64: idFrontDataUrl
+            ? stripDataUrlToBase64(idFrontDataUrl)
+            : undefined,
+          frontIdDataUrl: idFrontDataUrl ?? undefined,
+          idVerificationToken: idVerificationToken ?? undefined,
+        }),
+        detectRoboflowFace({
+          imageDataUrl: result.centerFrameDataUrl,
+        }),
+      ]);
+
+      if (rfFaceResult.status === 'fulfilled' && rfFaceResult.value.success) {
+        const topFace = rfFaceResult.value.topClass || 'face';
+        const pct = Math.round(Math.max(0, Math.min(1, rfFaceResult.value.topConfidence || 0)) * 100);
+        setRoboflowFaceBadge(`Roboflow Face: ${topFace} (${pct}%)`);
+      }
+
+      if (geomResult.status === 'rejected') {
+        throw geomResult.reason;
+      }
+      const response = geomResult.value;
 
       const isPassed =
         response.success &&
@@ -1001,9 +1050,13 @@ const RegisterScreen: React.FC = () => {
                       label="Front ID"
                       side="front"
                       imageDataUrl={idFrontDataUrl}
+                      overlayPredictions={roboflowIdPredictions}
+                      overlayDatasetLabel={roboflowIdDataset}
+                      overlayCacheHit={roboflowIdCacheHit}
                       onCaptured={(url) => {
                         setIdFrontDataUrl(url);
                         setIdVerificationStatus('LOCKED');
+                        setRoboflowIdPredictions([]);
                       }}
                     />
 
@@ -1371,6 +1424,9 @@ const RegisterScreen: React.FC = () => {
                     />
                   </View>
                   <Text style={styles.faceSummarySub}>{faceStatusMessage}</Text>
+                  {roboflowFaceBadge ? (
+                    <Text style={styles.faceScoreText}>{roboflowFaceBadge}</Text>
+                  ) : null}
                   {faceMatchScore !== null ? (
                     <Text style={styles.faceScoreText}>
                       Match / Liveness Score: {Math.round(faceMatchScore * 100)}%

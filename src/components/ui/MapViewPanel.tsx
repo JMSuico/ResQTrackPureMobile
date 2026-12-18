@@ -148,6 +148,7 @@ export interface MapViewPanelProps {
   enlarged?: boolean;
   onToggleEnlarge?: () => void;
   suppressBuiltInCallout?: boolean;
+  hideResponderRadarExtras?: boolean;
 }
 
 interface ProcessedReportPin {
@@ -354,6 +355,7 @@ export const MapViewPanel: React.FC<MapViewPanelProps> = ({
   enlarged = false,
   onToggleEnlarge,
   suppressBuiltInCallout = false,
+  hideResponderRadarExtras = false,
 }) => {
   const layout = useResponsiveLayout();
 
@@ -1812,31 +1814,41 @@ export const MapViewPanel: React.FC<MapViewPanelProps> = ({
 
       {/* Telemetry Pills & Interactive Pin Quick-Select Strip */}
       <View style={[styles.footerStrip, { padding: layout.fluidGap }]}>
-        <View style={[styles.pillRow, { gap: layout.fluidGap * 0.6 }]}>
-          <StatusPill label={`${visibleReports.length} PINS`} tone="info" />
-          <StatusPill
-            label={
-              hasValidUserCoords
-                ? isCivilianViewer
-                  ? 'YOUR LIVE GPS'
-                  : 'GPS LOCKED'
-                : 'SECTOR BASE'
-            }
-            tone={hasValidUserCoords ? 'success' : 'neutral'}
-          />
-          {validDutyUnits.length > 0 ? (
-            <StatusPill label={`${validDutyUnits.length} UNITS`} tone="warning" />
-          ) : null}
-          {validHydrants.length > 0 ? (
-            <StatusPill label={`${validHydrants.length} HYDRANTS`} tone="info" />
-          ) : null}
-          {validFixtures.length > 0 ? (
-            <StatusPill label={`${validFixtures.length} FIXTURES`} tone="warning" />
-          ) : null}
-          {validShelters.length > 0 ? (
-            <StatusPill label={`${validShelters.length} SHELTERS`} tone="success" />
-          ) : null}
-        </View>
+        {(!hideResponderRadarExtras || validHydrants.length > 0) ? (
+          <View style={[styles.pillRow, { gap: layout.fluidGap * 0.6 }]}>
+            {!hideResponderRadarExtras ? (
+              <>
+                <StatusPill label={`${visibleReports.length} PINS`} tone="info" />
+                <StatusPill
+                  label={
+                    hasValidUserCoords
+                      ? isCivilianViewer
+                        ? 'YOUR LIVE GPS'
+                        : 'GPS LOCKED'
+                      : 'SECTOR BASE'
+                  }
+                  tone={hasValidUserCoords ? 'success' : 'neutral'}
+                />
+                {validDutyUnits.length > 0 ? (
+                  <StatusPill label={`${validDutyUnits.length} UNITS`} tone="warning" />
+                ) : null}
+              </>
+            ) : null}
+            {validHydrants.length > 0 ? (
+              <StatusPill label={`${validHydrants.length} HYDRANTS`} tone="info" />
+            ) : null}
+            {!hideResponderRadarExtras ? (
+              <>
+                {validFixtures.length > 0 ? (
+                  <StatusPill label={`${validFixtures.length} FIXTURES`} tone="warning" />
+                ) : null}
+                {validShelters.length > 0 ? (
+                  <StatusPill label={`${validShelters.length} SHELTERS`} tone="success" />
+                ) : null}
+              </>
+            ) : null}
+          </View>
+        ) : null}
 
         {selectedFeatureInfo ? (
           <View style={styles.selectedReadout}>
@@ -1848,9 +1860,9 @@ export const MapViewPanel: React.FC<MapViewPanelProps> = ({
         ) : null}
 
         {visibleReports.length > 0 ||
-        validFixtures.length > 0 ||
+        (!hideResponderRadarExtras && validFixtures.length > 0) ||
         (Boolean(onSelectHydrant) && validHydrants.length > 0) ||
-        (Boolean(onSelectShelter) && validShelters.length > 0) ? (
+        (!hideResponderRadarExtras && Boolean(onSelectShelter) && validShelters.length > 0) ? (
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -1889,29 +1901,31 @@ export const MapViewPanel: React.FC<MapViewPanelProps> = ({
                 </Pressable>
               );
             })}
-            {validFixtures.map((fixture) => (
-              <Pressable
-                key={`strip-fixture-${fixture.id}`}
-                accessibilityRole="button"
-                accessibilityLabel={`Select fixture ${fixture.fixtureCode}`}
-                onPress={() => {
-                  hasUserPannedRef.current = true;
-                  setCenter({ latitude: fixture.latitude, longitude: fixture.longitude });
-                  setSelectedFeatureInfo(`FIXTURE ${fixture.fixtureCode}: ${fixture.title}`);
-                  onSelectFixture?.(fixture);
-                }}
-                style={({ pressed }) => [
-                  styles.quickPinBtn,
-                  styles.quickFixtureBtn,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <Layers size={14} color={COLORS.warning} />
-                <Text style={[styles.quickPinCode, { fontSize: layout.fluidXs }]} numberOfLines={1}>
-                  {fixture.fixtureCode}
-                </Text>
-              </Pressable>
-            ))}
+            {!hideResponderRadarExtras
+              ? validFixtures.map((fixture) => (
+                  <Pressable
+                    key={`strip-fixture-${fixture.id}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Select fixture ${fixture.fixtureCode}`}
+                    onPress={() => {
+                      hasUserPannedRef.current = true;
+                      setCenter({ latitude: fixture.latitude, longitude: fixture.longitude });
+                      setSelectedFeatureInfo(`FIXTURE ${fixture.fixtureCode}: ${fixture.title}`);
+                      onSelectFixture?.(fixture);
+                    }}
+                    style={({ pressed }) => [
+                      styles.quickPinBtn,
+                      styles.quickFixtureBtn,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Layers size={14} color={COLORS.warning} />
+                    <Text style={[styles.quickPinCode, { fontSize: layout.fluidXs }]} numberOfLines={1}>
+                      {fixture.fixtureCode}
+                    </Text>
+                  </Pressable>
+                ))
+              : null}
             {onSelectHydrant
               ? validHydrants.slice(0, 8).map((hydrant) => (
                   <Pressable
@@ -1936,7 +1950,7 @@ export const MapViewPanel: React.FC<MapViewPanelProps> = ({
                   </Pressable>
                 ))
               : null}
-            {onSelectShelter
+            {!hideResponderRadarExtras && onSelectShelter
               ? validShelters.slice(0, 8).map((shelter) => (
                   <Pressable
                     key={`strip-shelter-cb-${shelter.id}`}
@@ -1961,7 +1975,7 @@ export const MapViewPanel: React.FC<MapViewPanelProps> = ({
                 ))
               : null}
           </ScrollView>
-        ) : validShelters.length > 0 ? (
+        ) : !hideResponderRadarExtras && validShelters.length > 0 ? (
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}

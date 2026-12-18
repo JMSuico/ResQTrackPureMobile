@@ -295,6 +295,7 @@ const CivilianHomeScreen: React.FC = () => {
     let severity: IncidentSeverity = 'High';
     let title = 'One-Tap Mobile SOS Emergency';
     let summary = sosNote.trim() || 'Civilian live camera SOS distress capture.';
+    let analyzedAi: Awaited<ReturnType<typeof analyzeIncidentImage>> | null = null;
     const optionalContact =
       includePersonalContact && reporterContactNumber.trim().length > 0
         ? reporterContactNumber.trim()
@@ -311,6 +312,7 @@ const CivilianHomeScreen: React.FC = () => {
             captureSource: 'LIVE_CAMERA',
             isBlurry: sosCapture.isBlurry,
           });
+          analyzedAi = ai;
           category = normalizeCategory(ai.detectedCategory);
           severity = normalizeSeverity(ai.recommendedSeverity);
           if (ai.situationDescription) {
@@ -343,6 +345,16 @@ const CivilianHomeScreen: React.FC = () => {
         imageDataUrl: sosCapture.dataUrl,
         reporterContactNumber: optionalContact,
         captureSource: 'LIVE_CAMERA',
+        roboflowModelId: analyzedAi?.roboflowModelId ?? undefined,
+        roboflowPrediction: analyzedAi?.roboflowPrediction ?? undefined,
+        roboflowConfidence: analyzedAi?.roboflowConfidence ?? undefined,
+        roboflowNeedsReview: analyzedAi?.roboflowNeedsReview ?? undefined,
+        claudeModelUsed: analyzedAi?.claudeModelUsed ?? undefined,
+        claudeIncidentCategory: analyzedAi?.detectedCategory ?? undefined,
+        claudeSituationSummary: analyzedAi?.situationDescription ?? undefined,
+        claudeVisibleHazards: analyzedAi?.visibleHazards ?? undefined,
+        claudeUncertaintyNotes: analyzedAi?.uncertaintyNotes ?? undefined,
+        pointerIconType: analyzedAi?.pointerIconType ?? undefined,
         clientRequestId,
       };
 

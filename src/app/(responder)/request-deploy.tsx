@@ -45,6 +45,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { TacticalHeader } from '@/components/ui/TacticalHeader';
 import { ClayCard } from '@/components/ui/ClayCard';
 import { StatusPill, type StatusPillTone } from '@/components/ui/StatusPill';
+import { PaginationBar } from '@/components/ui/PaginationBar';
 import { DispatchOrderCard } from '@/components/Tactical/DispatchOrderCard';
 import { ClosureEvidenceModal } from '@/components/Tactical/ClosureEvidenceModal';
 import {
@@ -54,6 +55,7 @@ import {
 import { useSession } from '@/hooks/useSession';
 import { useGpsLocation } from '@/hooks/useGpsLocation';
 import { useResponderActions } from '@/hooks/useResponderActions';
+import { usePagination } from '@/hooks/usePagination';
 import { useToasts } from '@/hooks/useToasts';
 import { getAgencyReports, uploadReportEvidence } from '@/api/reportsApi';
 import {
@@ -74,6 +76,7 @@ import {
   isTerminalDispatchStatus,
   resolveFieldAgencyFromText,
 } from '@/shared-domain/dispatchStateHelpers';
+import { PAGE_SIZE_OPTIONS, sortItemsDescendingByDate } from '@/shared-domain/pagination';
 import { resolveAgency } from '@/shared-domain/uiSecurityHelpers';
 import { COLORS, RADII, SPACING, TOUCH_MIN, WEB_LAYOUT_COLORS } from '@/theme/tokens';
 import { buildFluidContainerStyle, useResponsiveLayout } from '@/theme/responsive';
@@ -400,6 +403,17 @@ export const ResponderRequestDeployScreen = (): React.ReactElement => {
     });
   }, [agencyRecords, filterTab, searchQuery]);
 
+  const sortedFilteredRecords = useMemo<DispatchRequestRecord[]>(
+    () => sortItemsDescendingByDate(filteredRecords, (r) => r.updatedAtUtc || r.createdAtUtc),
+    [filteredRecords]
+  );
+
+  const pagination = usePagination(sortedFilteredRecords, {
+    initialPage: 1,
+    initialPageSize: 10,
+    pageSizeOptions: PAGE_SIZE_OPTIONS,
+  });
+
   const handleAccept = async (record: DispatchRequestRecord): Promise<void> => {
     setBusyId(record.id);
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
@@ -488,10 +502,7 @@ export const ResponderRequestDeployScreen = (): React.ReactElement => {
       setClosureTarget(syntheticReport);
       return;
     }
-    router.push({
-      pathname: '/(responder)/triage',
-      params: { reportId: '' },
-    });
+    showToast('Select or link an active incident case before submitting closure.', 'warning');
   };
 
   const handleExchangeLocation = (): void => {
@@ -960,7 +971,7 @@ export const ResponderRequestDeployScreen = (): React.ReactElement => {
                 Action
               </Text>
             </View>
-            {filteredRecords.map((record) => {
+            {pagination.paginatedItems.map((record) => {
               const upperStatus = (record.status || '').trim().toUpperCase();
               const isAdminOrder = record.direction === 'ADMIN_ORDER';
               const canRespond =
@@ -1056,7 +1067,7 @@ export const ResponderRequestDeployScreen = (): React.ReactElement => {
                           Arrived
                         </Text>
                       </Pressable>
-                    ) : isOnScene ? (
+                    ) : isOnScene || !isTerminalDispatchStatus(record.status) ? (
                       <Pressable
                         accessibilityRole="button"
                         disabled={busy}
@@ -1089,7 +1100,7 @@ export const ResponderRequestDeployScreen = (): React.ReactElement => {
             })}
           </ClayCard>
         ) : (
-          filteredRecords.map((record) => {
+          pagination.paginatedItems.map((record) => {
             const upperStatus = (record.status || '').trim().toUpperCase();
             const isPendingUnitRequest =
               record.direction === 'MEDIC_REQUEST' && upperStatus === 'PENDING';
@@ -1148,6 +1159,18 @@ export const ResponderRequestDeployScreen = (): React.ReactElement => {
                       </Text>
                     </Pressable>
                   )}
+                  {!isTerminalDispatchStatus(record.status) && (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => handleOpenClosure(record)}
+                      style={({ pressed }) => [styles.utilityBtnPrimary, pressed && styles.pressed]}
+                    >
+                      <CheckCircle2 size={15} color={COLORS.ivoryCard} />
+                      <Text style={[styles.utilityBtnPrimaryText, { fontSize: layout.fluidXs }]}>
+                        Submit Closure
+                      </Text>
+                    </Pressable>
+                  )}
                 </View>
                 {isPendingUnitRequest ? (
                   <View style={styles.pendingApprovalStrip}>
@@ -1161,6 +1184,23 @@ export const ResponderRequestDeployScreen = (): React.ReactElement => {
             );
           })
         )}
+
+        {filteredRecords.length > 0 ? (
+          <PaginationBar
+            currentPage={pagination.currentPage}
+            pageSize={pagination.pageSize}
+            totalPages={pagination.totalPages}
+            totalItems={pagination.totalItems}
+            startIndex={pagination.startIndex}
+            endIndex={pagination.endIndex}
+            canPrevPage={pagination.canPrevPage}
+            canNextPage={pagination.canNextPage}
+            pageSizeOptions={pagination.pageSizeOptions}
+            onPrevPage={pagination.prevPage}
+            onNextPage={pagination.nextPage}
+            onChangePageSize={pagination.setPageSize}
+          />
+        ) : null}
       </ScrollView>
 
       {/* Inspect Detail Modal */}

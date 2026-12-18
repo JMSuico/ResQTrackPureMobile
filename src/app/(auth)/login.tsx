@@ -210,10 +210,10 @@ const LoginScreen: React.FC = () => {
               </View>
               <View style={styles.brandTextWrap}>
                 <Text style={[styles.eyebrow, { fontSize: layout.fluidXs }]}>
-                  KATIPUNAN LDRRMO MOBILE
+                  KATIPUNAN MUNICIPALITY
                 </Text>
                 <Text style={[styles.title, { fontSize: layout.fluidHeader }]}>
-                  ResQTrack Tactical
+                  KATIPUNAN RESQTRACK MOBILE
                 </Text>
               </View>
             </View>

@@ -55,6 +55,7 @@ import {
   AntiSpoofIncidentCamera,
   type AntiSpoofIncidentCaptureResult,
 } from '@/components/Vision/AntiSpoofIncidentCamera';
+import { RoboflowDetectionOverlay } from '@/components/Vision/RoboflowDetectionOverlay';
 import { useGpsLocation } from '@/hooks/useGpsLocation';
 import { useSession } from '@/hooks/useSession';
 import { useToasts } from '@/hooks/useToasts';
@@ -612,6 +613,16 @@ const CivilianReportScreen: React.FC = () => {
       captureSource: 'LIVE_CAMERA',
       requestedResponderAgencies: effectiveAgencies,
       visibilityScope: effectiveVisibilityScope,
+      roboflowModelId: aiPreview?.roboflowModelId ?? undefined,
+      roboflowPrediction: aiPreview?.roboflowPrediction ?? undefined,
+      roboflowConfidence: aiPreview?.roboflowConfidence ?? undefined,
+      roboflowNeedsReview: aiPreview?.roboflowNeedsReview ?? undefined,
+      claudeModelUsed: aiPreview?.claudeModelUsed ?? undefined,
+      claudeIncidentCategory: aiPreview?.detectedCategory ?? undefined,
+      claudeSituationSummary: aiPreview?.situationDescription ?? undefined,
+      claudeVisibleHazards: aiPreview?.visibleHazards ?? undefined,
+      claudeUncertaintyNotes: aiPreview?.uncertaintyNotes ?? undefined,
+      pointerIconType: aiPreview?.pointerIconType ?? undefined,
       clientRequestId,
     };
 
@@ -1122,13 +1133,31 @@ const CivilianReportScreen: React.FC = () => {
 
               {capture ? (
                 <View style={[styles.previewWrap, { gap: layout.fluidGap }]}>
-                  <Image
-                    source={{ uri: capture.dataUrl }}
-                    style={[
-                      styles.previewImage,
-                      { height: Math.min(300, Math.max(180, Math.round(layout.height * 0.26))) },
-                    ]}
-                  />
+                  <View style={styles.previewImage}>
+                    <Image
+                      source={{ uri: capture.dataUrl }}
+                      style={[
+                        styles.previewImage,
+                        { height: Math.min(300, Math.max(180, Math.round(layout.height * 0.26))) },
+                      ]}
+                    />
+                    {aiPreview && !nonIncidentBlocked ? (
+                      <RoboflowDetectionOverlay
+                        predictions={[]}
+                        datasetLabel={
+                          aiPreview.roboflowModelId ||
+                          (aiPreview.roboflowPrediction
+                            ? `${aiPreview.roboflowPrediction}${
+                                typeof aiPreview.roboflowConfidence === 'number'
+                                  ? ` (${Math.round(aiPreview.roboflowConfidence * 100)}%)`
+                                  : ''
+                              }`
+                            : null)
+                        }
+                        claudeModelLabel={aiPreview.claudeModelUsed || null}
+                      />
+                    ) : null}
+                  </View>
                   <View style={[styles.rowBetween, layout.isCompactPhone && styles.rowWrap]}>
                     <StatusPill
                       label={`Clarity ${capture.clarityScore}/100`}
@@ -1170,6 +1199,15 @@ const CivilianReportScreen: React.FC = () => {
                     Category: {aiPreview.detectedCategory} • Severity:{' '}
                     {aiPreview.recommendedSeverity} • Unit: {aiPreview.recommendedAgencyUnit}
                   </Text>
+                  {aiPreview.roboflowPrediction || aiPreview.claudeModelUsed ? (
+                    <Text style={[styles.aiText, { fontSize: layout.fluidXs }]}>
+                      {`Shared Vision: ${aiPreview.roboflowPrediction || 'Incident'}${
+                        typeof aiPreview.roboflowConfidence === 'number'
+                          ? ` (${Math.round(aiPreview.roboflowConfidence * 100)}%)`
+                          : ''
+                      } • ${aiPreview.claudeModelUsed || 'claude-haiku-4-5'}`}
+                    </Text>
+                  ) : null}
                   <Text style={[styles.aiDesc, { fontSize: layout.fluidSm }]}>
                     {aiPreview.situationDescription}
                   </Text>

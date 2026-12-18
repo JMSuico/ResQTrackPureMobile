@@ -434,8 +434,43 @@ function Show-ResQStackPreFlightReport {
 
     if ((-not $snap.ApiHealthy -or -not $snap.PostgresReady) -and $OfferStartIfDown -and (-not [Console]::IsInputRedirected)) {
         if (-not $snap.DockerRunning) {
-            Write-Host "[!] Docker daemon is not running. Start Docker Desktop first, then retry." -ForegroundColor Yellow
-            return $snap
+            $dockerCandidates = @(
+                (Join-Path $env:LOCALAPPDATA 'Programs\DockerDesktop\Docker Desktop.exe'),
+                (Join-Path $env:LOCALAPPDATA 'Programs\Docker\Docker\Docker Desktop.exe'),
+                'C:\Program Files\Docker\Docker\Docker Desktop.exe'
+            )
+            $dockerExe = $dockerCandidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+            if ($dockerExe) {
+                $startDockerRaw = Read-Host "Docker Desktop is NOT running. Launch Docker Desktop and start ResQ Stack now? [Y/N]"
+                if ($startDockerRaw -and $startDockerRaw.Trim() -match '^(y|yes)$') {
+                    Write-Host "[i] Launching Docker Desktop ($dockerExe)..." -ForegroundColor Cyan
+                    Start-Process -FilePath $dockerExe | Out-Null
+                    $dockerWait = (Get-Date).AddSeconds(90)
+                    $dockerUp = $false
+                    while ((Get-Date) -lt $dockerWait) {
+                        $infoProbe = Invoke-ResQNativeCapture -FilePath 'docker' -ArgumentList @('info', '--format', '{{.ServerVersion}}')
+                        if ($infoProbe.ExitCode -eq 0 -and -not [string]::IsNullOrWhiteSpace($infoProbe.Output)) {
+                            $dockerUp = $true
+                            break
+                        }
+                        Start-Sleep -Seconds 3
+                    }
+                    if (-not $dockerUp) {
+                        Write-Host "[!] Docker Desktop is still starting. Retry once Docker Desktop shows Running." -ForegroundColor Yellow
+                        return $snap
+                    }
+                    $snap = Get-ResQStackHealthSnapshot -Serial $Serial
+                    if ($snap.ApiHealthy -and $snap.PostgresReady) {
+                        Write-ResQPreFlightPanel -Snapshot $snap
+                        return $snap
+                    }
+                } else {
+                    return $snap
+                }
+            } else {
+                Write-Host "[!] Docker daemon is not running. Start Docker Desktop first, then retry." -ForegroundColor Yellow
+                return $snap
+            }
         }
 
         $ansRaw = Read-Host "Backend or Postgres is DOWN. [Y] Start ResQ Docker Stack now (docker compose up -d)? [Y/N]"

@@ -42,7 +42,7 @@ export interface BackendHealthProbeResult {
 }
 
 const DEFAULT_PORT = 1999;
-const HEALTH_PROBE_TIMEOUT_MS = 1500;
+const HEALTH_PROBE_TIMEOUT_MS = 2500;
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '0.0.0.0', '::1', '']);
 
 const getDynamicMetroHostIp = (): string | null => {
@@ -381,7 +381,8 @@ const createTimeoutController = (
 const executeFetchWithAuth = async <T>(
   path: string,
   init: RequestInit & { skipAuth?: boolean },
-  isMultipart: boolean
+  isMultipart: boolean,
+  hasRetriedFailover = false
 ): Promise<T> => {
   const url = await resolveUrl(path);
   const token = init.skipAuth ? null : await getStoredToken();
@@ -427,6 +428,13 @@ const executeFetchWithAuth = async <T>(
     const errMsg = err instanceof Error ? err.message : String(err);
     console.warn(`[ResQAPI] ${method} ${path} -> NETWORK_FAIL (${url}): ${errMsg}`);
     const isAbort = err instanceof Error && err.name === 'AbortError';
+    if (!isAbort && !hasRetriedFailover && !/^https?:\/\//i.test(path)) {
+      const prevBaseUrl = await getServerUrl();
+      const resolvedBaseUrl = await autoResolveReachableServerUrl(true);
+      if (resolvedBaseUrl && resolvedBaseUrl !== prevBaseUrl) {
+        return executeFetchWithAuth<T>(path, init, isMultipart, true);
+      }
+    }
     if (isAbort) {
       throw new ApiError(
         'Request timed out after 25 seconds. Check your server URL and network connection.',

@@ -70,23 +70,18 @@ import { useResponderActions } from '@/hooks/useResponderActions';
 import { useToasts } from '@/hooks/useToasts';
 import {
   getAgencyReports,
-  getIncidentFixtures,
   sendNonIncidentWarning,
 } from '@/api/reportsApi';
 import {
   getDispatchRequests,
-  getDutyRoster,
   getNearbyHydrants,
-  updateDispatchRequestStatus,
 } from '@/api/responderOpsApi';
 import {
   KATIPUNAN_BASE_COORDS,
-  KATIPUNAN_LANDMARKS,
   calculateBearing,
   calculateDynamicEtaMinutes,
   calculateHaversineDistanceKm,
   isValidGeoCoords,
-  type LandmarkReference,
 } from '@/shared-domain/mapAccuracy';
 import {
   exchangePlusCodeToLandmarkPurok,
@@ -115,8 +110,6 @@ import { COLORS, RADII, SPACING, TOUCH_MIN } from '@/theme/tokens';
 import { buildFluidContainerStyle, useResponsiveLayout } from '@/theme/responsive';
 import type {
   DispatchRequestRecord,
-  DutyUnit,
-  IncidentFixtureItem,
   ReportItem,
 } from '@/types/contracts';
 
@@ -124,9 +117,7 @@ type AgencyCode = 'RHU' | 'FIRE' | 'PNP';
 
 type InspectedPin =
   | { kind: 'INCIDENT'; report: ReportItem }
-  | { kind: 'HYDRANT'; hydrant: HydrantItem }
-  | { kind: 'FIXTURE'; fixture: IncidentFixtureItem }
-  | { kind: 'SHELTER'; shelter: LandmarkReference };
+  | { kind: 'HYDRANT'; hydrant: HydrantItem };
 
 interface PointerPrefs {
   paleNonAgencyEnabled: boolean;
@@ -239,10 +230,8 @@ export const ResponderNavigationGisScreen = (): React.ReactElement => {
 
   const agency = resolveAgency(session?.unit);
   const [reports, setReports] = useState<ReportItem[]>([]);
-  const [dutyUnits, setDutyUnits] = useState<DutyUnit[]>([]);
   const [dispatchRequests, setDispatchRequests] = useState<DispatchRequestRecord[]>([]);
   const [hydrants, setHydrants] = useState<HydrantItem[]>([]);
-  const [fixtures, setFixtures] = useState<IncidentFixtureItem[]>([]);
   const [selectedReportId, setSelectedReportId] = useState<string | null>(
     params.reportId || null
   );
@@ -250,7 +239,6 @@ export const ResponderNavigationGisScreen = (): React.ReactElement => {
   const [sortAgencyOnly, setSortAgencyOnly] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [isMarkingArrived, setIsMarkingArrived] = useState<boolean>(false);
   const [legendOpen, setLegendOpen] = useState<boolean>(false);
   const [inspectedPin, setInspectedPin] = useState<InspectedPin | null>(null);
   const [closureTarget, setClosureTarget] = useState<ReportItem | null>(null);
@@ -319,13 +307,11 @@ export const ResponderNavigationGisScreen = (): React.ReactElement => {
     setIsLoading(true);
     setLoadError(null);
     try {
-      const [reportsResult, dispatchesResult, hydrantsResult, rosterResult, fixturesResult] =
+      const [reportsResult, dispatchesResult, hydrantsResult] =
         await Promise.allSettled([
           getAgencyReports(agency),
           getDispatchRequests(),
           agency === 'FIRE' ? getNearbyHydrants() : Promise.resolve<HydrantItem[]>([]),
-          getDutyRoster(agency),
-          getIncidentFixtures(),
         ]);
 
       const reportsOk = reportsResult.status === 'fulfilled';
@@ -335,7 +321,7 @@ export const ResponderNavigationGisScreen = (): React.ReactElement => {
         const reason =
           reportsResult.status === 'rejected' && reportsResult.reason instanceof Error
             ? reportsResult.reason.message
-            : 'Unable to load GIS map telemetry.';
+            : 'Unable to load Map Radar telemetry.';
         setLoadError(reason);
         showToast(reason, 'error');
         return;
@@ -354,16 +340,6 @@ export const ResponderNavigationGisScreen = (): React.ReactElement => {
       setHydrants(
         hydrantsResult.status === 'fulfilled' && Array.isArray(hydrantsResult.value)
           ? hydrantsResult.value
-          : []
-      );
-      setDutyUnits(
-        rosterResult.status === 'fulfilled' && Array.isArray(rosterResult.value)
-          ? rosterResult.value
-          : []
-      );
-      setFixtures(
-        fixturesResult.status === 'fulfilled' && Array.isArray(fixturesResult.value)
-          ? fixturesResult.value
           : []
       );
 
@@ -524,42 +500,11 @@ export const ResponderNavigationGisScreen = (): React.ReactElement => {
     }
   };
 
-  const handleArrivedOnScene = async (): Promise<void> => {
-    if (isMarkingArrived) return;
-    setIsMarkingArrived(true);
-    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    try {
-      const dispatchStatusUpper = (activeDispatch?.status || '').trim().toUpperCase();
-      const canMarkResponded =
-        Boolean(activeDispatch) &&
-        dispatchStatusUpper !== 'RESPONDED' &&
-        (activeDispatch?.direction === 'ADMIN_ORDER' || dispatchStatusUpper !== 'PENDING');
-
-      if (activeDispatch && canMarkResponded) {
-        await updateDispatchRequestStatus(activeDispatch.id, 'RESPONDED');
-        showToast('Arrival logged: RESPONDED on scene.', 'success');
-      } else {
-        showToast('On-scene arrival logged locally. Opening Triage.', 'info');
-      }
-      router.push({
-        pathname: '/(responder)/triage',
-        params: { reportId: activeIncident?.id ?? '' },
-      });
-    } catch (err: unknown) {
-      showToast(
-        err instanceof Error ? err.message : 'Failed to log arrival.',
-        'error'
-      );
-    } finally {
-      setIsMarkingArrived(false);
-    }
-  };
-
   return (
     <SafeAreaView style={styles.safeRoot} edges={['top']}>
       <TacticalHeader
-        title="NAV / GIS RADAR"
-        subtitle={`${agency} LIVE ROUTING`}
+        title="MAP RADAR"
+        subtitle={`${agency} LIVE RADAR`}
         rightElement={
           <View style={styles.headerRightRow}>
             <Pressable
@@ -983,10 +928,10 @@ export const ResponderNavigationGisScreen = (): React.ReactElement => {
                 longitude: coords.longitude,
               }}
               userAccuracyMeters={coords.accuracy ?? 24}
-              dutyUnits={dutyUnits}
+              dutyUnits={[]}
               hydrants={agency === 'FIRE' ? hydrants : []}
-              shelters={KATIPUNAN_LANDMARKS}
-              fixtures={fixtures}
+              shelters={[]}
+              fixtures={[]}
               pointerFilter={{
                 viewerAgency: agency,
                 paleNonAgencyEnabled: pointerPrefs.paleNonAgencyEnabled,
@@ -999,71 +944,11 @@ export const ResponderNavigationGisScreen = (): React.ReactElement => {
                 setInspectedPin({ kind: 'INCIDENT', report });
               }}
               onSelectHydrant={(hydrant) => setInspectedPin({ kind: 'HYDRANT', hydrant })}
-              onSelectFixture={(fixture) => setInspectedPin({ kind: 'FIXTURE', fixture })}
-              onSelectShelter={(shelter) => setInspectedPin({ kind: 'SHELTER', shelter })}
               height={mapHeight}
               suppressBuiltInCallout={true}
+              hideResponderRadarExtras={true}
             />
           )}
-        </View>
-
-        {/* Bottom Milestone Dock */}
-        <View
-          style={[
-            styles.milestoneDock,
-            layout.isCompactPhone && styles.compactColumn,
-          ]}
-        >
-          <Pressable
-            accessibilityRole="button"
-            disabled={isMarkingArrived}
-            onPress={() => void handleArrivedOnScene()}
-            style={({ pressed }) => [
-              styles.arrivedBtn,
-              layout.isCompactPhone && styles.compactFullWidth,
-              pressed && styles.pressed,
-            ]}
-          >
-            <CheckCircle2 size={17} color={COLORS.ivoryCard} />
-            <Text style={[styles.arrivedBtnText, { fontSize: layout.fluidXs }]}>
-              {isMarkingArrived ? 'LOGGING...' : 'ARRIVED ON SCENE'}
-            </Text>
-          </Pressable>
-
-          <Pressable
-            accessibilityRole="button"
-            onPress={() =>
-              router.push({
-                pathname: '/(responder)/triage',
-                params: { reportId: activeIncident?.id ?? '' },
-              })
-            }
-            style={({ pressed }) => [
-              styles.triageBtn,
-              layout.isCompactPhone && styles.compactFullWidth,
-              pressed && styles.pressed,
-            ]}
-          >
-            <HeartPulse size={17} color={COLORS.ivoryInk} />
-            <Text style={[styles.triageBtnText, { fontSize: layout.fluidXs }]}>
-              OPEN TRIAGE
-            </Text>
-          </Pressable>
-
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => router.push('/(responder)/duty-roster')}
-            style={({ pressed }) => [
-              styles.rosterBtn,
-              layout.isCompactPhone && styles.compactFullWidth,
-              pressed && styles.pressed,
-            ]}
-          >
-            <Users size={17} color={COLORS.textOnDark} />
-            <Text style={[styles.rosterBtnText, { fontSize: layout.fluidXs }]}>
-              Responders
-            </Text>
-          </Pressable>
         </View>
       </ScrollView>
       {/* Centered Pin Callout Card / Modal */}
@@ -1088,20 +973,12 @@ export const ResponderNavigationGisScreen = (): React.ReactElement => {
                 <Text style={[styles.calloutEyebrow, { fontSize: layout.fluidXs }]}>
                   {inspectedPin?.kind === 'INCIDENT'
                     ? `INCIDENT PIN · ${inspectedPin.report.referenceCode}`
-                    : inspectedPin?.kind === 'HYDRANT'
-                      ? `BFP HYDRANT · ${inspectedPin.hydrant.fixtureCode}`
-                      : inspectedPin?.kind === 'FIXTURE'
-                        ? `TACTICAL FIXTURE · ${inspectedPin.fixture.fixtureCode}`
-                        : 'KATIPUNAN SAFE ZONE'}
+                    : `BFP HYDRANT · ${inspectedPin?.hydrant.fixtureCode ?? ''}`}
                 </Text>
                 <Text style={[styles.calloutTitle, { fontSize: layout.fluidTitle }]} numberOfLines={2}>
                   {inspectedPin?.kind === 'INCIDENT'
                     ? inspectedPin.report.title
-                    : inspectedPin?.kind === 'HYDRANT'
-                      ? inspectedPin.hydrant.title
-                      : inspectedPin?.kind === 'FIXTURE'
-                        ? inspectedPin.fixture.title
-                        : inspectedPin?.shelter.name ?? ''}
+                    : inspectedPin?.hydrant.title ?? ''}
                 </Text>
               </View>
               <Pressable
@@ -1401,57 +1278,6 @@ export const ResponderNavigationGisScreen = (): React.ReactElement => {
                       </Text>
                       <Text style={styles.calloutInfoMono}>
                         {hyd.latitude.toFixed(6)}, {hyd.longitude.toFixed(6)} · {hydPlus}
-                      </Text>
-                    </View>
-                  </View>
-                );
-              })() : null}
-
-              {inspectedPin?.kind === 'FIXTURE' ? (() => {
-                const fix = inspectedPin.fixture;
-                const fixPlus = encodePlusCode(fix.latitude, fix.longitude, 11) || '----';
-                return (
-                  <View style={styles.calloutSectionGap}>
-                    <View style={styles.calloutBadgesRow}>
-                      <StatusPill
-                        label={`UNIT: ${fix.assignedUnitType || 'ALL'}`}
-                        tone="warning"
-                        surface="light"
-                      />
-                      <StatusPill label="READ-ONLY FIXTURE" tone="neutral" surface="light" />
-                    </View>
-                    <View style={styles.calloutInfoBox}>
-                      <Text style={styles.calloutInfoLabel}>FIXTURE DETAILS</Text>
-                      <Text style={styles.calloutInfoBody}>
-                        {fix.description || `${fix.category} (${fix.severity})`}
-                      </Text>
-                    </View>
-                    <View style={styles.calloutInfoBox}>
-                      <Text style={styles.calloutInfoLabel}>GPS COORDINATES</Text>
-                      <Text style={styles.calloutInfoMono}>
-                        {fix.latitude.toFixed(5)}, {fix.longitude.toFixed(5)} · Plus Code: {fixPlus}
-                      </Text>
-                    </View>
-                  </View>
-                );
-              })() : null}
-
-              {inspectedPin?.kind === 'SHELTER' ? (() => {
-                const sh = inspectedPin.shelter;
-                const shPlus = encodePlusCode(sh.latitude, sh.longitude, 11) || '----';
-                return (
-                  <View style={styles.calloutSectionGap}>
-                    <StatusPill label={sh.category.toUpperCase()} tone="success" surface="light" />
-                    <View style={styles.calloutInfoBox}>
-                      <Text style={styles.calloutInfoLabel}>LANDMARK DESCRIPTION</Text>
-                      <Text style={styles.calloutInfoBody}>
-                        {sh.description || 'Municipal evacuation staging point'}
-                      </Text>
-                    </View>
-                    <View style={styles.calloutInfoBox}>
-                      <Text style={styles.calloutInfoLabel}>GPS COORDINATES</Text>
-                      <Text style={styles.calloutInfoMono}>
-                        {sh.latitude.toFixed(5)}, {sh.longitude.toFixed(5)} · Plus Code: {shPlus}
                       </Text>
                     </View>
                   </View>

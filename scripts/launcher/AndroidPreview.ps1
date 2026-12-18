@@ -1,13 +1,24 @@
 ﻿function Test-DockerBackendHealth {
     Write-Host "=== 1. Checking Docker Backend (port 1999) ===" -ForegroundColor Cyan
     try {
-        $health = Invoke-RestMethod -Uri 'http://127.0.0.1:1999/api/health' -TimeoutSec 3
-        Write-Host "[OK] Backend OK: $($health.status)" -ForegroundColor Green
-        return $true
+        $health = Invoke-RestMethod -Uri 'http://127.0.0.1:1999/api/health/deep' -TimeoutSec 3
+        $dbOk = if ($null -ne $health.databaseConnected) { [bool]$health.databaseConnected } else { $true }
+        if ($dbOk) {
+            Write-Host "[OK] Backend OK: $($health.status) | DB Connected" -ForegroundColor Green
+            return $true
+        }
+        Write-Host "[!] Backend reachable on :1999, but Database is disconnected." -ForegroundColor Yellow
     } catch {
-        Write-Host "[!] WARNING: Backend on http://127.0.0.1:1999 did not respond. Start Docker in ResQ: docker compose up -d" -ForegroundColor Yellow
-        return $false
+        Write-Host "[!] Backend on http://127.0.0.1:1999 did not respond." -ForegroundColor Yellow
     }
+
+    if (Get-Command Show-ResQStackPreFlightReport -ErrorAction SilentlyContinue) {
+        $snap = Show-ResQStackPreFlightReport -OfferStartIfDown
+        return [bool]($snap -and $snap.ApiHealthy -and $snap.PostgresReady)
+    }
+
+    Write-Host "[!] Start Docker Desktop & run: docker compose up -d (in ResQ)" -ForegroundColor Yellow
+    return $false
 }
 
 function Get-ConnectedAdbDevices {

@@ -52,6 +52,7 @@ import { TacticalHeader } from '@/components/ui/TacticalHeader';
 import { ClayCard } from '@/components/ui/ClayCard';
 import { ClayButton } from '@/components/ui/ClayButton';
 import { StatusPill, type StatusPillTone } from '@/components/ui/StatusPill';
+import { PaginationBar } from '@/components/ui/PaginationBar';
 import { BarGraphChart } from '@/components/ui/BarGraphChart';
 import { HeatmapChart } from '@/components/ui/HeatmapChart';
 import { PoliceBlotterModal } from '@/components/Tactical/PoliceBlotterModal';
@@ -63,6 +64,7 @@ import {
 import { useSession } from '@/hooks/useSession';
 import { useGpsLocation } from '@/hooks/useGpsLocation';
 import { useResponderActions } from '@/hooks/useResponderActions';
+import { usePagination } from '@/hooks/usePagination';
 import { useToasts } from '@/hooks/useToasts';
 import {
   getAgencyReports,
@@ -100,8 +102,14 @@ import {
   resolveAgency,
 } from '@/shared-domain/uiSecurityHelpers';
 import { encodePlusCode } from '@/shared-domain/plusCode';
+import { PAGE_SIZE_OPTIONS, sortItemsDescendingByDate } from '@/shared-domain/pagination';
 import { resolveDisplayLocationLabel } from '@/shared-domain/addressResolver';
-import { getReportStatusProgression } from '@/shared-domain/reportStatusProgression';
+import {
+  getReportStatusProgression,
+  isTerminalReportRecord,
+  resolveIncidentSeverityTone,
+  resolveNormalizedStatusTone,
+} from '@/shared-domain/reportStatusProgression';
 import { useResponsiveLayout } from '@/theme/responsive';
 import { COLORS, RADII, SPACING, TOUCH_MIN } from '@/theme/tokens';
 import type {
@@ -152,21 +160,6 @@ const resolveAgencyBadgeLabel = (agency: AgencyCode): string => {
   return 'RHU Medic';
 };
 
-const resolveSeverityPillTone = (severity?: string | null): StatusPillTone => {
-  const sev = (severity || '').trim().toLowerCase();
-  if (sev === 'critical') return 'danger';
-  if (sev === 'high') return 'warning';
-  if (sev === 'low') return 'success';
-  return 'info';
-};
-
-const resolveStatusPillTone = (normalizedStatus: string): StatusPillTone => {
-  if (normalizedStatus === 'Done' || normalizedStatus === 'Verified') return 'success';
-  if (normalizedStatus === 'Rejected') return 'danger';
-  if (normalizedStatus === 'Dispatched' || normalizedStatus === 'Working Progress') return 'info';
-  return 'warning';
-};
-
 const resolveRemoteImageUri = (
   rawPath: string | null | undefined,
   baseUrl: string
@@ -191,11 +184,6 @@ const resolveAgencyColor = (agency: AgencyCode): string => {
   if (agency === 'FIRE') return COLORS.agencyFire;
   if (agency === 'PNP') return COLORS.agencyPnp;
   return COLORS.agencyRhu;
-};
-
-const isReportTerminal = (status?: string | null): boolean => {
-  const norm = (status || '').trim().toLowerCase();
-  return norm === 'resolved' || norm === 'closed' || norm === 'rejected';
 };
 
 const severityRank = (sev?: string | null): number => {
@@ -312,6 +300,7 @@ export const ResponderIncidentsScreen = (): React.ReactElement => {
   const [closureTarget, setClosureTarget] = useState<ReportItem | null>(null);
   const [blotterOpen, setBlotterOpen] = useState<boolean>(false);
   const [blotterReportTarget, setBlotterReportTarget] = useState<ReportItem | null>(null);
+  const [sosViewAllOpen, setSosViewAllOpen] = useState<boolean>(false);
 
   const loadOperationalData = useCallback(async (quiet = false): Promise<void> => {
     if (!quiet) setIsLoading(true);
@@ -427,7 +416,7 @@ export const ResponderIncidentsScreen = (): React.ReactElement => {
   }, [reports, agency]);
 
   const scopedReports = useMemo<ReportItem[]>(
-    () => unitScopedReports.filter((r) => !isReportTerminal(r.status)),
+    () => unitScopedReports.filter((r) => !isTerminalReportRecord(r)),
     [unitScopedReports]
   );
 
@@ -453,7 +442,7 @@ export const ResponderIncidentsScreen = (): React.ReactElement => {
     () =>
       unitScopedReports.filter((r) => {
         const prog = getReportStatusProgression(r);
-        return isReportTerminal(r.status) || prog.normalizedStatus === 'Done';
+        return isTerminalReportRecord(r) || prog.normalizedStatus === 'Done';
       }).length,
     [unitScopedReports]
   );
@@ -486,7 +475,7 @@ export const ResponderIncidentsScreen = (): React.ReactElement => {
     };
     for (const r of scopeFilteredReports) {
       const prog = getReportStatusProgression(r);
-      const terminal = isReportTerminal(r.status) || prog.normalizedStatus === 'Done';
+      const terminal = isTerminalReportRecord(r) || prog.normalizedStatus === 'Done';
       if (terminal) {
         counts.Done += 1;
       } else {
@@ -533,9 +522,9 @@ export const ResponderIncidentsScreen = (): React.ReactElement => {
 
   const filteredQueueReports = useMemo<ReportItem[]>(() => {
     const q = queueSearch.trim().toLowerCase();
-    return scopeFilteredReports.filter((r) => {
+    const filtered = scopeFilteredReports.filter((r) => {
       const prog = getReportStatusProgression(r);
-      const terminal = isReportTerminal(r.status) || prog.normalizedStatus === 'Done';
+      const terminal = isTerminalReportRecord(r) || prog.normalizedStatus === 'Done';
       if (queueFilter === 'Critical') {
         if ((r.severity || '').trim().toLowerCase() !== 'critical' || terminal) {
           return false;
@@ -560,7 +549,28 @@ export const ResponderIncidentsScreen = (): React.ReactElement => {
 
       return true;
     });
+
+    return sortItemsDescendingByDate(filtered, (r) => r.createdAt);
   }, [scopeFilteredReports, queueFilter, queueSearch]);
+
+  const descendingSosList = useMemo<ReportItem[]>(
+    () => sortItemsDescendingByDate(unitScopedReports, (r) => r.createdAt),
+    [unitScopedReports]
+  );
+
+  const latestSosEmergency: ReportItem | null = descendingSosList[0] ?? null;
+
+  const queuePagination = usePagination(filteredQueueReports, {
+    initialPage: 1,
+    initialPageSize: 10,
+    pageSizeOptions: PAGE_SIZE_OPTIONS,
+  });
+
+  const sosModalPagination = usePagination(descendingSosList, {
+    initialPage: 1,
+    initialPageSize: 10,
+    pageSizeOptions: PAGE_SIZE_OPTIONS,
+  });
 
   const fetchEvidencesForReport = useCallback(async (reportId: string): Promise<void> => {
     setIsLoadingEvidences(true);
@@ -905,12 +915,9 @@ export const ResponderIncidentsScreen = (): React.ReactElement => {
       }
     }
     if (heroIncident) {
-      router.push({
-        pathname: '/(responder)/triage',
-        params: { reportId: heroIncident.id },
-      });
+      showToast(`On-scene arrival logged for ${heroIncident.referenceCode}.`, 'info');
     } else {
-      router.push('/(responder)/triage');
+      showToast('On-scene arrival status updated.', 'info');
     }
   };
 
@@ -1196,6 +1203,50 @@ export const ResponderIncidentsScreen = (): React.ReactElement => {
           </View>
         </ClayCard>
 
+        {/* One-Tap SOS Emergency Latest Alert + View All Paginated Modal */}
+        <ClayCard variant="ivory" style={styles.heroCard}>
+          <View style={styles.sosLatestHeader}>
+            <View style={styles.sosLatestTitleGroup}>
+              <ShieldAlert size={16} color={COLORS.cherry} />
+              <Text style={styles.sosLatestHeading}>ONE-TAP SOS EMERGENCY (LATEST)</Text>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="View all One-Tap SOS emergencies"
+              onPress={() => setSosViewAllOpen(true)}
+              style={({ pressed }) => [styles.viewAllBtn, pressed && styles.pressed]}
+            >
+              <Text style={styles.viewAllBtnText}>
+                {`View All (${descendingSosList.length})`}
+              </Text>
+            </Pressable>
+          </View>
+          {latestSosEmergency ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => handleOpenDetailModal(latestSosEmergency)}
+              style={({ pressed }) => [styles.sosLatestRow, pressed && styles.pressed]}
+            >
+              <View style={styles.sosLatestMeta}>
+                <Text style={styles.heroRef}>{latestSosEmergency.referenceCode}</Text>
+                <StatusPill
+                  label={(latestSosEmergency.severity || 'Medium').toUpperCase()}
+                  tone={resolveIncidentSeverityTone(latestSosEmergency.severity)}
+                  surface="light"
+                />
+              </View>
+              <Text style={styles.sosLatestTitle} numberOfLines={1}>
+                {latestSosEmergency.title}
+              </Text>
+              <Text style={styles.sosLatestLoc} numberOfLines={1}>
+                {latestSosEmergency.locationLabel || 'Katipunan Municipal Sector'}
+              </Text>
+            </Pressable>
+          ) : (
+            <Text style={styles.sosLatestEmpty}>No active SOS alerts</Text>
+          )}
+        </ClayCard>
+
         {/* Active Priority Incident Hero Ivory Card */}
         {loadError ? (
           <ClayCard style={styles.errorHeroCard}>
@@ -1291,7 +1342,7 @@ export const ResponderIncidentsScreen = (): React.ReactElement => {
                 style={({ pressed }) => [styles.secondaryBtn, pressed && styles.pressed]}
               >
                 <Navigation size={15} color={COLORS.ivoryInk} />
-                <Text style={styles.secondaryBtnText}>Focus Map</Text>
+                <Text style={styles.secondaryBtnText}>Map Radar</Text>
               </Pressable>
               <Pressable
                 accessibilityRole="button"
@@ -1562,7 +1613,7 @@ export const ResponderIncidentsScreen = (): React.ReactElement => {
               </Text>
             </View>
           ) : queueViewMode === 'card' ? (
-            filteredQueueReports.map((item) => {
+            queuePagination.paginatedItems.map((item) => {
               const prog = getReportStatusProgression(item);
               const targetLat = item.currentLatitude ?? item.latitude;
               const targetLng = item.currentLongitude ?? item.longitude;
@@ -1594,12 +1645,12 @@ export const ResponderIncidentsScreen = (): React.ReactElement => {
                     <View style={styles.queueTopBadges}>
                       <StatusPill
                         label={prog.pillLabel}
-                        tone={resolveStatusPillTone(prog.normalizedStatus)}
+                        tone={resolveNormalizedStatusTone(prog.normalizedStatus)}
                         surface="light"
                       />
                       <StatusPill
                         label={(item.severity || 'Medium').toUpperCase()}
-                        tone={resolveSeverityPillTone(item.severity)}
+                        tone={resolveIncidentSeverityTone(item.severity)}
                         surface="light"
                       />
                     </View>
@@ -1641,7 +1692,7 @@ export const ResponderIncidentsScreen = (): React.ReactElement => {
                     <Text style={[styles.queueTableHeaderCell, styles.tableColEta]}>GPS / ETA</Text>
                     <Text style={[styles.queueTableHeaderCell, styles.tableColAction]}>ACTION</Text>
                   </View>
-                  {filteredQueueReports.map((item, idx) => {
+                  {queuePagination.paginatedItems.map((item, idx) => {
                     const prog = getReportStatusProgression(item);
                     const targetLat = item.currentLatitude ?? item.latitude;
                     const targetLng = item.currentLongitude ?? item.longitude;
@@ -1678,7 +1729,7 @@ export const ResponderIncidentsScreen = (): React.ReactElement => {
                         <View style={styles.tableColPriority}>
                           <StatusPill
                             label={(item.severity || 'Medium').toUpperCase()}
-                            tone={resolveSeverityPillTone(item.severity)}
+                            tone={resolveIncidentSeverityTone(item.severity)}
                             surface="light"
                           />
                         </View>
@@ -1693,7 +1744,7 @@ export const ResponderIncidentsScreen = (): React.ReactElement => {
                         <View style={styles.tableColStatus}>
                           <StatusPill
                             label={prog.pillLabel}
-                            tone={resolveStatusPillTone(prog.normalizedStatus)}
+                            tone={resolveNormalizedStatusTone(prog.normalizedStatus)}
                             surface="light"
                           />
                         </View>
@@ -1712,8 +1763,117 @@ export const ResponderIncidentsScreen = (): React.ReactElement => {
               </ScrollView>
             </View>
           )}
+
+          {filteredQueueReports.length > 0 ? (
+            <PaginationBar
+              currentPage={queuePagination.currentPage}
+              pageSize={queuePagination.pageSize}
+              totalPages={queuePagination.totalPages}
+              totalItems={queuePagination.totalItems}
+              startIndex={queuePagination.startIndex}
+              endIndex={queuePagination.endIndex}
+              canPrevPage={queuePagination.canPrevPage}
+              canNextPage={queuePagination.canNextPage}
+              pageSizeOptions={queuePagination.pageSizeOptions}
+              onPrevPage={queuePagination.prevPage}
+              onNextPage={queuePagination.nextPage}
+              onChangePageSize={queuePagination.setPageSize}
+            />
+          ) : null}
         </View>
       </ScrollView>
+
+      {/* One-Tap SOS View All Descending Paginated Modal */}
+      <Modal
+        visible={sosViewAllOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setSosViewAllOpen(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View
+            style={[
+              styles.sosModalShell,
+              { maxWidth: Math.min(layout.contentMaxWidth, 560), width: '100%' },
+            ]}
+          >
+            <View style={styles.sosModalHeader}>
+              <View style={styles.sosLatestTitleGroup}>
+                <ShieldAlert size={18} color={COLORS.cherry} />
+                <Text style={styles.sosModalTitle}>
+                  {`ONE-TAP SOS (${descendingSosList.length})`}
+                </Text>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Close SOS list"
+                onPress={() => setSosViewAllOpen(false)}
+                style={({ pressed }) => [styles.calloutCloseBtn, pressed && styles.pressed]}
+              >
+                <X size={18} color={COLORS.ivoryInk} />
+              </Pressable>
+            </View>
+
+            <ScrollView contentContainerStyle={styles.sosModalList}>
+              {sosModalPagination.paginatedItems.length === 0 ? (
+                <Text style={styles.sosLatestEmpty}>No SOS emergencies recorded</Text>
+              ) : (
+                sosModalPagination.paginatedItems.map((sosItem) => {
+                  const prog = getReportStatusProgression(sosItem);
+                  return (
+                    <Pressable
+                      key={`sos-all-${sosItem.id}`}
+                      accessibilityRole="button"
+                      onPress={() => {
+                        setSosViewAllOpen(false);
+                        handleOpenDetailModal(sosItem);
+                      }}
+                      style={({ pressed }) => [styles.queueItem, pressed && styles.pressed]}
+                    >
+                      <View style={styles.queueItemTop}>
+                        <Text style={styles.queueItemCode}>{sosItem.referenceCode}</Text>
+                        <View style={styles.queueTopBadges}>
+                          <StatusPill
+                            label={prog.pillLabel}
+                            tone={resolveNormalizedStatusTone(prog.normalizedStatus)}
+                            surface="light"
+                          />
+                          <StatusPill
+                            label={(sosItem.severity || 'Medium').toUpperCase()}
+                            tone={resolveIncidentSeverityTone(sosItem.severity)}
+                            surface="light"
+                          />
+                        </View>
+                      </View>
+                      <Text style={styles.sosLatestTitle} numberOfLines={1}>
+                        {sosItem.title}
+                      </Text>
+                      <Text style={styles.sosLatestLoc} numberOfLines={1}>
+                        {sosItem.locationLabel || 'Katipunan Municipal Sector'}
+                      </Text>
+                    </Pressable>
+                  );
+                })
+              )}
+            </ScrollView>
+
+            <PaginationBar
+              currentPage={sosModalPagination.currentPage}
+              pageSize={sosModalPagination.pageSize}
+              totalPages={sosModalPagination.totalPages}
+              totalItems={sosModalPagination.totalItems}
+              startIndex={sosModalPagination.startIndex}
+              endIndex={sosModalPagination.endIndex}
+              canPrevPage={sosModalPagination.canPrevPage}
+              canNextPage={sosModalPagination.canNextPage}
+              pageSizeOptions={sosModalPagination.pageSizeOptions}
+              onPrevPage={sosModalPagination.prevPage}
+              onNextPage={sosModalPagination.nextPage}
+              onChangePageSize={sosModalPagination.setPageSize}
+            />
+          </View>
+        </View>
+      </Modal>
 
       {/* Confirm Duty Status Change Modal */}
       <Modal
@@ -1809,7 +1969,7 @@ export const ResponderIncidentsScreen = (): React.ReactElement => {
             const extendedDetail = extractReportExtendedFields(detailIncident);
             const contactPhone = detailIncident.reporterContactNumber?.trim() || '';
             const detailCanMarkResponded =
-              !isReportTerminal(detailIncident.status) &&
+              !isTerminalReportRecord(detailIncident) &&
               getReportStatusProgression(detailIncident).normalizedStatus !== 'Working Progress';
 
             return (
@@ -3542,6 +3702,90 @@ const styles = StyleSheet.create({
   },
   pressed: {
     opacity: 0.8,
+  },
+  sosLatestHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.xs,
+    flexWrap: 'wrap',
+  },
+  sosLatestTitleGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  sosLatestHeading: {
+    fontSize: 12,
+    fontWeight: '900',
+    color: COLORS.cherry,
+    letterSpacing: 0.4,
+  },
+  viewAllBtn: {
+    minHeight: TOUCH_MIN,
+    paddingHorizontal: SPACING.sm + 2,
+    borderRadius: RADII.full,
+    backgroundColor: COLORS.cherry,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  viewAllBtnText: {
+    fontSize: 12,
+    fontWeight: '900',
+    color: COLORS.ivoryCard,
+  },
+  sosLatestRow: {
+    backgroundColor: COLORS.ivoryWell,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    borderColor: COLORS.ivoryBeige,
+    padding: SPACING.sm,
+    gap: 4,
+  },
+  sosLatestMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  sosLatestTitle: {
+    fontSize: 14,
+    fontWeight: '900',
+    color: COLORS.ivoryInk,
+  },
+  sosLatestLoc: {
+    fontSize: 12,
+    color: COLORS.ivorySubtleInk,
+    fontWeight: '600',
+  },
+  sosLatestEmpty: {
+    fontSize: 12,
+    color: COLORS.ivorySubtleInk,
+    fontWeight: '700',
+  },
+  sosModalShell: {
+    maxHeight: '86%',
+    backgroundColor: COLORS.ivoryCard,
+    borderRadius: RADII.xl,
+    borderWidth: 1,
+    borderColor: COLORS.ivoryBeige,
+    padding: SPACING.md,
+    gap: SPACING.sm,
+  },
+  sosModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+  },
+  sosModalTitle: {
+    fontSize: 15,
+    fontWeight: '900',
+    color: COLORS.ivoryInk,
+  },
+  sosModalList: {
+    gap: SPACING.xs,
+    paddingVertical: SPACING.xs,
   },
 });
 
