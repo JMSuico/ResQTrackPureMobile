@@ -1,4 +1,9 @@
-const { AndroidConfig, withAndroidManifest } = require("@expo/config-plugins");
+const {
+  AndroidConfig,
+  withAndroidManifest,
+  withAppBuildGradle,
+  withGradleProperties,
+} = require("@expo/config-plugins");
 
 const OPTIONAL_HARDWARE_FEATURES = [
   "android.hardware.camera",
@@ -78,14 +83,77 @@ function configureApplicationAndMainActivity(androidManifest) {
 }
 
 /**
+ * Injects Windows-safe short CMake staging & object-path limits into android/app/build.gradle
+ * so Ninja never hits 260-char MAX_PATH errors under OneDrive/Windows after prebuild --clean.
+ */
+function configureShortCMakeBuildGradle(contents) {
+  let next = contents;
+
+  if (!next.includes("CMAKE_OBJECT_PATH_MAX")) {
+    next = next.replace(
+      /(defaultConfig\s*\{[\s\S]*?versionName\s+"[^"]+")/,
+      `$1\n        externalNativeBuild {\n            cmake {\n                arguments "-DCMAKE_OBJECT_PATH_MAX=140"\n            }\n        }`
+    );
+  }
+
+  if (!next.includes("buildStagingDirectory")) {
+    next = next.replace(
+      /(androidResources\s*\{[\s\S]*?\n\s*\})/,
+      `$1\n    if (System.getProperty("os.name").toLowerCase().contains("win")) {\n        externalNativeBuild {\n            cmake {\n                buildStagingDirectory = file("C:/_r/c")\n            }\n        }\n    }`
+    );
+  }
+
+  return next;
+}
+
+/**
+ * Ensures Gradle daemon heap, caching, and parallel workers are tuned for fast native builds.
+ */
+function configureFastGradleProperties(propertiesList) {
+  const desired = {
+    "org.gradle.jvmargs": "-Xmx4096m -XX:MaxMetaspaceSize=1024m",
+    "org.gradle.caching": "true",
+    "org.gradle.parallel": "true",
+  };
+
+  for (const [key, value] of Object.entries(desired)) {
+    const existing = propertiesList.find(
+      (item) => item.type === "property" && item.key === key
+    );
+    if (existing) {
+      existing.value = value;
+    } else {
+      propertiesList.push({ type: "property", key, value });
+    }
+  }
+  return propertiesList;
+}
+
+/**
  * Expo config plugin for cross-device Android compatibility across brands,
- * tablets, and foldables.
+ * tablets, and foldables, plus Windows-safe fast CMake/Gradle build settings.
  */
 function withCrossDeviceAndroid(config) {
-  return withAndroidManifest(config, (modConfig) => {
+  let nextConfig = withAndroidManifest(config, (modConfig) => {
     configureApplicationAndMainActivity(modConfig.modResults);
     return modConfig;
   });
+
+  nextConfig = withAppBuildGradle(nextConfig, (modConfig) => {
+    if (modConfig.modResults.language === "groovy") {
+      modConfig.modResults.contents = configureShortCMakeBuildGradle(
+        modConfig.modResults.contents
+      );
+    }
+    return modConfig;
+  });
+
+  nextConfig = withGradleProperties(nextConfig, (modConfig) => {
+    modConfig.modResults = configureFastGradleProperties(modConfig.modResults);
+    return modConfig;
+  });
+
+  return nextConfig;
 }
 
 module.exports = withCrossDeviceAndroid;

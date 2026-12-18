@@ -31,12 +31,20 @@ import {
 } from 'lucide-react-native';
 import { useResponsiveLayout } from '@/theme/responsive';
 import { COLORS, RADII, SPACING, TOUCH_MIN, WEB_LAYOUT_COLORS } from '@/theme/tokens';
+import {
+  RoboflowDetectionOverlay,
+  type RoboflowPredictionBox,
+} from '@/components/Vision/RoboflowDetectionOverlay';
 
 export interface GovIdCaptureCardProps {
   label: string;
   side: 'front' | 'back';
   imageDataUrl: string | null;
   onCaptured: (dataUrl: string) => void;
+  overlayPredictions?: readonly RoboflowPredictionBox[];
+  overlayDatasetLabel?: string | null;
+  overlayCacheHit?: boolean;
+  claudeModelLabel?: string | null;
 }
 
 const GOV_ID_TARGET_WIDTH = 1400;
@@ -67,6 +75,10 @@ export const GovIdCaptureCard: React.FC<GovIdCaptureCardProps> = ({
   side,
   imageDataUrl,
   onCaptured,
+  overlayPredictions = [],
+  overlayDatasetLabel = null,
+  overlayCacheHit = false,
+  claudeModelLabel = null,
 }) => {
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
   const cameraRef = useRef<CameraView | null>(null);
@@ -250,6 +262,12 @@ export const GovIdCaptureCard: React.FC<GovIdCaptureCardProps> = ({
       {imageDataUrl ? (
         <View style={styles.thumbnailFrame}>
           <Image source={{ uri: imageDataUrl }} style={styles.thumbnailImage} resizeMode="cover" />
+          <RoboflowDetectionOverlay
+            predictions={overlayPredictions}
+            cacheHit={overlayCacheHit}
+            datasetLabel={overlayDatasetLabel}
+            claudeModelLabel={claudeModelLabel}
+          />
         </View>
       ) : (
         <View style={styles.emptyFrame}>

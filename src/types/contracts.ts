@@ -255,16 +255,28 @@ export interface ReportItem {
 }
 
 export interface AnalyzeIncidentImageResponse {
+  roboflowModelId?: string | null;
+  roboflowPrediction?: string | null;
+  roboflowConfidence?: number | null;
+  roboflowNeedsReview?: boolean;
+  roboflowAuthTransport?: string | null;
+  claudeModelUsed?: string | null;
+  claudeRanOnline?: boolean;
   isGenuineIncident: boolean;
-  isNonIncidentRejection: boolean;
-  isBlurryImage: boolean;
+  autoApproveEligible?: boolean;
+  aiVerificationStatus?: string | null;
   detectedCategory: string;
   recommendedSeverity: string;
   recommendedAgencyUnit: string;
   recommendedAgencies?: string[];
   situationDescription: string;
   visibleHazards: string;
+  uncertaintyNotes?: string | null;
+  verificationStatus?: string | null;
   pointerIconType: string;
+  isBlurryImage: boolean;
+  isNonIncidentRejection: boolean;
+  nonIncidentReason?: string | null;
   confidence?: number;
 }
 
@@ -286,6 +298,16 @@ export interface CreateReportPayload {
   requestedResponderAgencies?: string[];
   visibilityScope?: string;
   recommendedAgency?: string;
+  roboflowModelId?: string | null;
+  roboflowPrediction?: string | null;
+  roboflowConfidence?: number | null;
+  roboflowNeedsReview?: boolean;
+  claudeModelUsed?: string | null;
+  claudeIncidentCategory?: string | null;
+  claudeSituationSummary?: string | null;
+  claudeVisibleHazards?: string | null;
+  claudeUncertaintyNotes?: string | null;
+  pointerIconType?: string | null;
   clientRequestId: string;
 }
 

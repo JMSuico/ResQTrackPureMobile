@@ -210,3 +210,45 @@ export const getReportStatusProgression = (
     isWorkingProgress: false
   };
 };
+
+export type SharedStatusPillTone = 'neutral' | 'info' | 'warning' | 'danger' | 'success';
+
+const TERMINAL_REPORT_STATUS_SET = new Set<string>([
+  'resolved',
+  'closed',
+  'completed',
+  'done',
+  'rejected',
+  'declined',
+]);
+
+export const isTerminalReportRecord = (input: {
+  status?: string | null;
+  resolvedAt?: string | null;
+  closedAt?: string | null;
+}): boolean => {
+  const norm = (input.status || '').trim().toLowerCase();
+  return (
+    TERMINAL_REPORT_STATUS_SET.has(norm) ||
+    Boolean(input.resolvedAt || input.closedAt)
+  );
+};
+
+export const resolveIncidentSeverityTone = (
+  severity?: string | null
+): SharedStatusPillTone => {
+  const sev = (severity || '').trim().toLowerCase();
+  if (sev === 'critical') return 'danger';
+  if (sev === 'high') return 'warning';
+  if (sev === 'low') return 'success';
+  return 'info';
+};
+
+export const resolveNormalizedStatusTone = (
+  normalizedStatus: NormalizedReportStatus | string
+): SharedStatusPillTone => {
+  if (normalizedStatus === 'Done' || normalizedStatus === 'Verified') return 'success';
+  if (normalizedStatus === 'Rejected') return 'danger';
+  if (normalizedStatus === 'Dispatched' || normalizedStatus === 'Working Progress') return 'info';
+  return 'warning';
+};

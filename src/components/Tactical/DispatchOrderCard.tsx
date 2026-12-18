@@ -332,12 +332,12 @@ export const DispatchOrderCard = ({
                 >
                   <Navigation size={15} color={COLORS.ivoryInk} />
                   <Text style={[styles.secondaryText, { fontSize: layout.fluidSm }]}>
-                    NAV / GIS
+                    Map Radar
                   </Text>
                 </Pressable>
               )}
 
-              {isOnScene && onOpenClosure && (
+              {onOpenClosure && (
                 <Pressable
                   accessibilityRole="button"
                   onPress={() => onOpenClosure(record)}
@@ -349,7 +349,9 @@ export const DispatchOrderCard = ({
                   ]}
                 >
                   <CheckCircle2 size={15} color={COLORS.ivoryCard} />
-                  <Text style={[styles.closureText, { fontSize: layout.fluidSm }]}>Close / Evidence</Text>
+                  <Text style={[styles.closureText, { fontSize: layout.fluidSm }]}>
+                    {isOnScene ? 'Close / Evidence' : 'Submit Closure'}
+                  </Text>
                 </Pressable>
               )}
             </View>

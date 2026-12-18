@@ -48,6 +48,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { TacticalHeader } from '@/components/ui/TacticalHeader';
 import { ClayCard } from '@/components/ui/ClayCard';
 import { ClayButton } from '@/components/ui/ClayButton';
+import { PaginationBar } from '@/components/ui/PaginationBar';
 import { StatusPill, type StatusPillTone } from '@/components/ui/StatusPill';
 import { ClosureEvidenceModal } from '@/components/Tactical/ClosureEvidenceModal';
 import {
@@ -56,10 +57,9 @@ import {
 } from '@/components/Vision/AntiSpoofIncidentCamera';
 import { useSession } from '@/hooks/useSession';
 import { useGpsLocation } from '@/hooks/useGpsLocation';
-import {
-  useResponderActions,
-  type ResponderColleagueItem,
-} from '@/hooks/useResponderActions';
+import { useResponderActions, type ResponderColleagueItem } from '@/hooks/useResponderActions';
+import { usePagination } from '@/hooks/usePagination';
+import { PAGE_SIZE_OPTIONS } from '@/shared-domain/pagination';
 import { useToasts } from '@/hooks/useToasts';
 import {
   createReport,
@@ -530,6 +530,12 @@ export const ResponderMyReportsScreen = (): React.ReactElement => {
       return (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0);
     });
   }, [reports, filterTab, searchQuery, sortMode]);
+
+  const pagination = usePagination(filteredReports, {
+    initialPage: 1,
+    initialPageSize: 10,
+    pageSizeOptions: PAGE_SIZE_OPTIONS,
+  });
 
   const detailPhotos = useMemo(() => {
     const items: Array<{
@@ -1078,7 +1084,7 @@ export const ResponderMyReportsScreen = (): React.ReactElement => {
                 Action
               </Text>
             </View>
-            {filteredReports.map((report) => {
+            {pagination.paginatedItems.map((report) => {
               const prog = getReportStatusProgression(report);
               const done = isDoneStatus(report);
               const rejected = prog.normalizedStatus === 'Rejected';
@@ -1157,7 +1163,7 @@ export const ResponderMyReportsScreen = (): React.ReactElement => {
             })}
           </ClayCard>
         ) : (
-          filteredReports.map((report) => {
+          pagination.paginatedItems.map((report) => {
             const prog = getReportStatusProgression(report);
             const done = isDoneStatus(report);
             const rejected = prog.normalizedStatus === 'Rejected';
@@ -1269,6 +1275,23 @@ export const ResponderMyReportsScreen = (): React.ReactElement => {
             );
           })
         )}
+
+        {filteredReports.length > 0 ? (
+          <PaginationBar
+            currentPage={pagination.currentPage}
+            pageSize={pagination.pageSize}
+            totalPages={pagination.totalPages}
+            totalItems={pagination.totalItems}
+            startIndex={pagination.startIndex}
+            endIndex={pagination.endIndex}
+            canPrevPage={pagination.canPrevPage}
+            canNextPage={pagination.canNextPage}
+            pageSizeOptions={pagination.pageSizeOptions}
+            onPrevPage={pagination.prevPage}
+            onNextPage={pagination.nextPage}
+            onChangePageSize={pagination.setPageSize}
+          />
+        ) : null}
       </ScrollView>
 
       {/* Create Incident Report Modal */}

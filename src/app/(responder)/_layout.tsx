@@ -6,10 +6,9 @@ import React, { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Redirect, Tabs, router } from 'expo-router';
 import {
+  ClipboardList,
   FileText,
-  HeartPulse,
   Navigation,
-  Radio,
   Send,
   ShieldAlert,
   User,
@@ -25,8 +24,7 @@ type AgencyCode = 'RHU' | 'FIRE' | 'PNP';
 const FIRE_ROUTE_ORDER: readonly string[] = [
   'incidents',
   'navigation-gis',
-  'triage',
-  'comms',
+  'dispatches',
   'duty-roster',
   'request-deploy',
   'my-reports',
@@ -36,8 +34,7 @@ const FIRE_ROUTE_ORDER: readonly string[] = [
 const STANDARD_ROUTE_ORDER: readonly string[] = [
   'incidents',
   'navigation-gis',
-  'triage',
-  'comms',
+  'dispatches',
   'request-deploy',
   'duty-roster',
   'my-reports',
@@ -121,26 +118,19 @@ export const ResponderTabsLayout = (): React.ReactElement => {
       <Tabs.Screen
         name="navigation-gis"
         options={{
-          title: 'Nav / GIS',
+          title: 'Map Radar',
           tabBarIcon: ({ color, size }) => (
             <Navigation color={color} size={size} />
           ),
         }}
       />
       <Tabs.Screen
-        name="triage"
+        name="dispatches"
         options={{
-          title: 'Triage',
+          title: 'Dispatches',
           tabBarIcon: ({ color, size }) => (
-            <HeartPulse color={color} size={size} />
+            <ClipboardList color={color} size={size} />
           ),
-        }}
-      />
-      <Tabs.Screen
-        name="comms"
-        options={{
-          title: 'Comms',
-          tabBarIcon: ({ color, size }) => <Radio color={color} size={size} />,
         }}
       />
       <Tabs.Screen
