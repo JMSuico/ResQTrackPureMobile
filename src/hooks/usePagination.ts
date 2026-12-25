@@ -7,7 +7,7 @@ import {
   PAGE_SIZE_OPTIONS,
   normalizePageSize,
   paginateItems,
-} from '@/shared-domain/pagination';
+} from '@/Libs/Domain/pagination';
 
 export interface UsePaginationOptions {
   readonly initialPage?: number;

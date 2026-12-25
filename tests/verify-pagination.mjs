@@ -1,10 +1,14 @@
-// Verification script for src/shared-domain/pagination.ts logic (zero TS dependencies via Node strip-types or pure assert mirror)
+// Verification script for src/Libs/Domain/pagination.ts logic (zero TS dependencies via Node strip-types or pure assert mirror)
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 
-const targetPath = path.resolve(process.cwd(), 'src/shared-domain/pagination.ts');
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const repoRoot = path.resolve(__dirname, '..');
+const targetPath = path.resolve(repoRoot, 'src/Libs/Domain/pagination.ts');
 const tsSource = fs.readFileSync(targetPath, 'utf8');
 
 // Transpile TypeScript cleanly using TypeScript compiler API

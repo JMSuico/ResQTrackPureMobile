@@ -6,10 +6,10 @@ import React from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { Stack } from 'expo-router';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import '@/services/backgroundBeaconTask';
-import { SessionProvider } from '@/hooks/useSession';
-import { ToastProvider } from '@/hooks/useToasts';
-import { COLORS } from '@/theme/tokens';
+import '@/Libs/Services/backgroundBeaconTask';
+import { SessionProvider } from '@/Hooks/useSession';
+import { ToastProvider } from '@/Hooks/useToasts';
+import { COLORS } from '@/LayoutStyles/tokens';
 
 const RootLayout: React.FC = () => (
   <SafeAreaProvider style={{ flex: 1, backgroundColor: COLORS.background }}>

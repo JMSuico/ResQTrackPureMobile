@@ -278,6 +278,13 @@ export interface AnalyzeIncidentImageResponse {
   isNonIncidentRejection: boolean;
   nonIncidentReason?: string | null;
   confidence?: number;
+  visibleLandmarks?: string | null;
+  roadContext?: string | null;
+  locationContextUsed?: string | null;
+  roboflowOnline?: boolean | null;
+  claudeOnline?: boolean | null;
+  diagnosticReason?: string | null;
+  requiresManualVerification?: boolean | null;
 }
 
 export interface CreateReportPayload {
@@ -344,6 +351,9 @@ export interface DispatchRequestRecord {
   incidentId?: string | null;
   category?: string | null;
   allocatedUnitId?: string | null;
+  declineReason?: string | null;
+  declinedAtUtc?: string | null;
+  isAutoDeclined?: boolean;
   createdAtUtc: string;
   updatedAtUtc: string;
 }
@@ -429,6 +439,9 @@ export interface MobileDispatchSummary {
   incidentId?: string | null;
   category?: string | null;
   allocatedUnitId?: string | null;
+  declineReason?: string | null;
+  declinedAtUtc?: string | null;
+  isAutoDeclined?: boolean;
   createdAtUtc: string;
   updatedAtUtc: string;
 }
@@ -482,4 +495,51 @@ export interface OutboxQueueItem {
   createdAtIso: string;
   attempts: number;
   lastError?: string | null;
+}
+
+export type CameraFovMode = 'WIDE_ANGLE' | 'STANDARD';
+
+export type MessageChannelType = 'UnitChannel' | 'Direct' | 'IncidentThread' | 'CommandAll';
+
+export interface ResponderMessageDto {
+  id: string;
+  channelType: MessageChannelType;
+  channelKey: string;
+  senderId: string;
+  senderName: string;
+  senderUnit: string;
+  recipientUserId?: string | null;
+  incidentId?: string | null;
+  body: string;
+  replyToMessageId?: string | null;
+  taggedUserIds: string[];
+  createdAtUtc: string;
+  clientMessageId?: string | null;
+}
+
+export interface MessageChannelSummaryDto {
+  channelKey: string;
+  channelType: MessageChannelType;
+  title: string;
+  subtitle: string;
+  unreadCount: number;
+  lastMessagePreview?: string | null;
+  lastMessageAtUtc?: string | null;
+  participantUserId?: string | null;
+  incidentId?: string | null;
+}
+
+export interface MessagePageResponseDto {
+  channelKey: string;
+  items: ResponderMessageDto[];
+  hasMore: boolean;
+  nextBeforeUtc?: string | null;
+}
+
+export interface SendResponderMessagePayload {
+  channelKey: string;
+  body: string;
+  replyToMessageId?: string | null;
+  taggedUserIds?: string[];
+  clientMessageId?: string;
 }

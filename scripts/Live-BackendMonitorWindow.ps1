@@ -9,7 +9,6 @@ $ErrorActionPreference = 'Continue'
 $scriptsDir = $PSScriptRoot
 $mobileRoot = Split-Path -Parent $scriptsDir
 $projectSystemRoot = Split-Path -Parent $mobileRoot
-$resqRoot = Join-Path $projectSystemRoot 'ResQ'
 $sdk = Join-Path $env:LOCALAPPDATA 'Android\Sdk'
 $adbExe = Join-Path $sdk 'platform-tools\adb.exe'
 
@@ -24,6 +23,7 @@ if (-not (Test-Path -LiteralPath $stackMonitorScript)) {
     exit 1
 }
 . $stackMonitorScript
+$resqRoot = Resolve-ResQRootPath -ParentRoot $projectSystemRoot
 
 if ([string]::IsNullOrWhiteSpace($Serial) -and (Test-Path -LiteralPath $adbExe)) {
     $adbScan = Invoke-ResQNativeCapture -FilePath $adbExe -ArgumentList @('devices')

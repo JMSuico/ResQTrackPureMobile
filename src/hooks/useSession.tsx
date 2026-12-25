@@ -17,45 +17,46 @@ import {
   ApiError,
   autoResolveReachableServerUrl,
   probeServerHealth,
+  registerUnauthorizedHandler,
   setServerUrl as persistServerUrl,
   type BackendHealthProbeResult
-} from '@/api/apiClient';
+} from '@/Endpoints/apiClient';
 import {
   biometricLogin as apiBiometricLogin,
   getSession as apiGetSession,
   login as apiLogin,
   logout as apiLogout
-} from '@/api/authApi';
-import { getMobileBootstrap } from '@/api/mobileApi';
+} from '@/Features/Auth/Endpoints/authApi';
+import { getMobileBootstrap } from '@/Endpoints/mobileApi';
 import {
   createReport,
   sendDistressBeacon,
   submitClosureEvidence,
   type DistressBeaconPayload,
   type SubmitClosureEvidencePayload
-} from '@/api/reportsApi';
+} from '@/Endpoints/reportsApi';
 import {
   connectTacticalHub,
   type TacticalBeaconMovedEvent,
   type TacticalSignalRHandle
-} from '@/api/signalrClient';
-import { stopBackgroundDistressBeacon } from '@/services/backgroundBeaconTask';
+} from '@/Endpoints/signalrClient';
+import { stopBackgroundDistressBeacon } from '@/Libs/Services/backgroundBeaconTask';
 import {
   flushOutboxQueue,
   getPendingOutboxCount,
   initOutboxDb
-} from '@/services/outboxQueue';
+} from '@/Libs/Services/outboxQueue';
 import {
   registerForPushNotificationsAsync,
   unregisterPushTokenAsync
-} from '@/services/pushNotifications';
+} from '@/Libs/Services/pushNotifications';
 import {
   clearSession,
   getStoredSession,
   getStoredToken,
   setStoredSession,
   setStoredToken
-} from '@/services/secureSession';
+} from '@/Libs/Services/secureSession';
 import type {
   BiometricLoginPayload,
   CreateReportPayload,
@@ -68,10 +69,11 @@ import type {
   OutboxQueueItem,
   ReportItem,
   SessionResponse
-} from '@/types/contracts';
+} from '@/Types/contracts';
 
 const ADMIN_MOBILE_ERROR =
   'Admin accounts must sign in on the LDRRMO Web Command Portal.';
+const MAX_SEEN_ALERT_IDS = 200;
 
 export type ActiveMobileSession = MobileSessionDto | SessionResponse;
 
@@ -264,6 +266,8 @@ export const SessionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const pushTokenRef = useRef<string | null>(null);
   const tokenRef = useRef<string | null>(null);
   const sessionRef = useRef<ActiveMobileSession | null>(null);
+  const isHandlingUnauthorizedRef = useRef<boolean>(false);
+  const seenAlertIdsRef = useRef<Set<string>>(new Set());
 
   tokenRef.current = token;
   sessionRef.current = session;
@@ -290,17 +294,45 @@ export const SessionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setSignalrConnected(false);
   }, []);
 
+  const resetAuthState = useCallback(
+    async (nextError: string | null): Promise<void> => {
+      await teardownRealtime();
+      await stopBackgroundDistressBeacon().catch(() => undefined);
+      await clearSession();
+      tokenRef.current = null;
+      sessionRef.current = null;
+      seenAlertIdsRef.current.clear();
+      setToken(null);
+      setSession(null);
+      setBootstrap(null);
+      setError(nextError);
+    },
+    [teardownRealtime]
+  );
+
   const rejectAdminSession = useCallback(async (): Promise<void> => {
-    await teardownRealtime();
-    await stopBackgroundDistressBeacon().catch(() => undefined);
-    await clearSession();
-    tokenRef.current = null;
-    sessionRef.current = null;
-    setToken(null);
-    setSession(null);
-    setBootstrap(null);
-    setError(ADMIN_MOBILE_ERROR);
-  }, [teardownRealtime]);
+    await resetAuthState(ADMIN_MOBILE_ERROR);
+  }, [resetAuthState]);
+
+  const handleUnauthorized = useCallback(async (): Promise<void> => {
+    if (isHandlingUnauthorizedRef.current) return;
+    if (!tokenRef.current && !sessionRef.current) return;
+    isHandlingUnauthorizedRef.current = true;
+    try {
+      await resetAuthState(null);
+    } finally {
+      isHandlingUnauthorizedRef.current = false;
+    }
+  }, [resetAuthState]);
+
+  useEffect(() => {
+    registerUnauthorizedHandler(() => {
+      void handleUnauthorized();
+    });
+    return () => {
+      registerUnauthorizedHandler(null);
+    };
+  }, [handleUnauthorized]);
 
   const refreshBootstrap = useCallback(async (): Promise<MobileBootstrapResponse | null> => {
     const activeToken = tokenRef.current || (await getStoredToken());
@@ -321,20 +353,13 @@ export const SessionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       return data;
     } catch (err: unknown) {
       if (err instanceof ApiError && err.status === 401) {
-        await teardownRealtime();
-        await stopBackgroundDistressBeacon().catch(() => undefined);
-        await clearSession();
-        tokenRef.current = null;
-        sessionRef.current = null;
-        setToken(null);
-        setSession(null);
-        setBootstrap(null);
+        await handleUnauthorized();
       } else if (err instanceof ApiError && err.status === 403) {
         setError(err.message);
       }
       return null;
     }
-  }, [rejectAdminSession, teardownRealtime]);
+  }, [handleUnauthorized, rejectAdminSession]);
 
   const flushPendingOutbox = useCallback(async (): Promise<void> => {
     if (!tokenRef.current || !sessionRef.current) return;
@@ -432,12 +457,16 @@ export const SessionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     };
   }, [rejectAdminSession]);
 
+  const sessionUserId = session?.userId ?? null;
+  const sessionRole = session?.role ?? null;
+  const sessionUnit = session?.unit ?? null;
+
   useEffect(() => {
     let cancelled = false;
 
     const bindRealtime = async (): Promise<void> => {
       await teardownRealtime();
-      if (!token || !session || session.role === 'LDRRMO_Admin') {
+      if (!token || !sessionUserId || !sessionRole || sessionRole === 'LDRRMO_Admin') {
         return;
       }
 
@@ -483,8 +512,21 @@ export const SessionProvider: React.FC<{ children: React.ReactNode }> = ({ child
               : prev
           );
         },
-        onAlertBroadcast: () => {
-          if (cancelled) return;
+        onAlertBroadcast: (alert) => {
+          if (cancelled || alert.isRead) return;
+          const alertId = alert.id?.trim();
+          if (alertId) {
+            if (seenAlertIdsRef.current.has(alertId)) {
+              return;
+            }
+            if (seenAlertIdsRef.current.size >= MAX_SEEN_ALERT_IDS) {
+              const oldest = seenAlertIdsRef.current.values().next().value;
+              if (oldest !== undefined) {
+                seenAlertIdsRef.current.delete(oldest);
+              }
+            }
+            seenAlertIdsRef.current.add(alertId);
+          }
           setBootstrap((prev) =>
             prev
               ? {
@@ -525,7 +567,7 @@ export const SessionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       cancelled = true;
       void teardownRealtime();
     };
-  }, [serverUrl, session, teardownRealtime, token]);
+  }, [serverUrl, sessionRole, sessionUnit, sessionUserId, teardownRealtime, token]);
 
   useEffect(() => {
     const unsubscribe = NetInfo.addEventListener((state: NetInfoState) => {
@@ -654,18 +696,10 @@ export const SessionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       pushTokenRef.current = null;
       await apiLogout().catch(() => undefined);
     } finally {
-      await teardownRealtime();
-      await stopBackgroundDistressBeacon().catch(() => undefined);
-      await clearSession();
-      tokenRef.current = null;
-      sessionRef.current = null;
-      setToken(null);
-      setSession(null);
-      setBootstrap(null);
-      setError(null);
+      await resetAuthState(null);
       setIsLoading(false);
     }
-  }, [teardownRealtime]);
+  }, [resetAuthState]);
 
   const updateServerUrl = useCallback(async (url: string): Promise<string> => {
     const normalized = await persistServerUrl(url);

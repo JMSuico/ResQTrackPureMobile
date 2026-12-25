@@ -219,13 +219,13 @@ function Invoke-LaunchOnSpecificPhysicalDevice {
         } else {
             Write-Host "[!] Existing APK only supports [$($apkAbis -join ',')], while this phone needs [$($phoneAbis -join ',')]." -ForegroundColor Yellow
         }
-        $primaryArm = if ($phoneAbis -contains 'arm64-v8a') { 'arm64-v8a' } else { 'arm64-v8a,armeabi-v7a,x86_64' }
-        $buildAnsRaw = if ([Console]::IsInputRedirected) { 'N' } else { Read-Host "Build APK for physical phone [$primaryArm] (fast) now? [Y/N]" }
+        $universalAbis = 'armeabi-v7a,arm64-v8a,x86,x86_64'
+        $buildAnsRaw = if ([Console]::IsInputRedirected) { 'N' } else { Read-Host "Build Universal APK [$universalAbis] (emulator + all phones) now? [Y/N]" }
         $buildAns = if ($null -ne $buildAnsRaw) { $buildAnsRaw.Trim() } else { '' }
         if ($buildAns -match '^(y|yes)$') {
             Assert-ReadyForGradleBuild -SdkRoot $sdk
-            Write-Host "=== Building Fast Physical Phone APK (-PreactNativeArchitectures=$primaryArm,x86_64) ===" -ForegroundColor Cyan
-            Invoke-GradleWrapper -GradleArgs @('assembleDebug', "-PreactNativeArchitectures=$primaryArm,x86_64")
+            Write-Host "=== Building Universal Debug APK (-PreactNativeArchitectures=$universalAbis) ===" -ForegroundColor Cyan
+            Invoke-GradleWrapper -GradleArgs @('assembleDebug', "-PreactNativeArchitectures=$universalAbis")
         } else {
             Write-Host "[i] Skipping APK build. Ports 8081/1999 are bridged." -ForegroundColor Cyan
             return
@@ -253,10 +253,10 @@ function Invoke-LaunchOnSpecificPhysicalDevice {
     $deliveryChoice = if ($null -ne $deliveryRaw -and $deliveryRaw.Trim()) { $deliveryRaw.Trim().ToUpperInvariant() } else { $defaultDelivery }
 
     if ($deliveryChoice -eq 'S') {
-        $primaryArm = if ($phoneAbis -contains 'arm64-v8a') { 'arm64-v8a,x86_64' } else { 'arm64-v8a,armeabi-v7a,x86_64' }
+        $universalAbis = 'armeabi-v7a,arm64-v8a,x86,x86_64'
         Assert-ReadyForGradleBuild -SdkRoot $sdk
-        Write-Host "=== Building Standalone Embedded-Bundle Debug APK (-Presq.embedBundleInDebug=true -PreactNativeArchitectures=$primaryArm) ===" -ForegroundColor Cyan
-        Invoke-GradleWrapper -GradleArgs @('assembleDebug', '-Presq.embedBundleInDebug=true', "-PreactNativeArchitectures=$primaryArm")
+        Write-Host "=== Building Universal Standalone Embedded-Bundle Debug APK (-Presq.embedBundleInDebug=true -PreactNativeArchitectures=$universalAbis) ===" -ForegroundColor Cyan
+        Invoke-GradleWrapper -GradleArgs @('assembleDebug', '-Presq.embedBundleInDebug=true', "-PreactNativeArchitectures=$universalAbis")
         Stop-StaleMetroPort8081
         Install-ApkOnly -ApkFile $debugApkPath -DeviceSerials @($Serial)
         Invoke-DeviceCameraAndBundleRepair -Serial $Serial

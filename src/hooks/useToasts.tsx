@@ -21,8 +21,8 @@ import {
   View
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { computeTopSafePadding } from '@/shared-domain/deviceCapabilities';
-import { COLORS, RADII, SPACING } from '@/theme/tokens';
+import { computeTopSafePadding } from '@/Libs/Domain/deviceCapabilities';
+import { COLORS, RADII, SPACING } from '@/LayoutStyles/tokens';
 
 export type ToastVariant = 'info' | 'success' | 'warning' | 'error';
 

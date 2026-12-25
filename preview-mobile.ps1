@@ -24,13 +24,6 @@ $appPackageId = 'ph.gov.katipunan.resqtrack'
 
 $mobileRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $projectSystemRoot = Split-Path -Parent $mobileRoot
-$resqRoot = Join-Path $projectSystemRoot 'ResQ'
-$commandStartDir = Join-Path $resqRoot 'CommandStart'
-$managePs1 = Join-Path $commandStartDir 'manage.ps1'
-$manageBat = Join-Path $commandStartDir 'manage.bat'
-$installReqPs1 = Join-Path $commandStartDir 'install_requirements.ps1'
-$freshStartDoc = Join-Path $resqRoot 'FRESHSTARTDOCKER.md'
-$backendTestProj = Join-Path $resqRoot 'Testing\Backend\Backend.Tests.csproj'
 
 $debugApkPath = Join-Path $mobileRoot 'android\app\build\outputs\apk\debug\app-debug.apk'
 $releaseApkPath = Join-Path $mobileRoot 'android\app\build\outputs\apk\release\app-release.apk'
@@ -64,6 +57,15 @@ function Pause-Launcher {
 Get-ChildItem -Path (Join-Path $PSScriptRoot 'scripts\launcher\*.ps1') | Sort-Object Name | ForEach-Object {
     . $_.FullName
 }
+
+$avdName = Resolve-TargetAvdName -PreferredAvd $avdName
+$resqRoot = Resolve-ResQRootPath -ParentRoot $projectSystemRoot
+$commandStartDir = Join-Path $resqRoot 'CommandStart'
+$managePs1 = Join-Path $commandStartDir 'manage.ps1'
+$manageBat = Join-Path $commandStartDir 'manage.bat'
+$installReqPs1 = Join-Path $commandStartDir 'install_requirements.ps1'
+$freshStartDoc = Join-Path $resqRoot 'FRESHSTARTDOCKER.md'
+$backendTestProj = Join-Path $resqRoot 'Testing\Backend\Backend.Tests.csproj'
 
 function Show-InteractiveMainMenu {
     while ($true) {
@@ -165,7 +167,7 @@ if ($LiveMonitor) {
     exit 0
 }
 
-$hasActionSwitch = ($DevRun -or $ColdBoot -or $RebuildApk -or $HardRebuild -or $ClearMetro -or $ReleaseApk)
+$hasActionSwitch = ($DevRun -or $ColdBoot -or $RebuildApk -or $HardRebuild -or $ClearMetro -or $ReleaseApk -or $EmulatorOnly)
 
 if ($Menu -or -not $hasActionSwitch) {
     Show-InteractiveMainMenu

@@ -82,7 +82,7 @@ function New-EmulatorLaunchArgs {
         [switch]$UseColdBoot
     )
 
-    $launchArgs = @('-avd', $TargetAvd, '-netdelay', 'none', '-netspeed', 'full', '-gpu', 'swiftshader_indirect', '-no-snapshot')
+    $launchArgs = @('-avd', $TargetAvd, '-no-skin', '-netdelay', 'none', '-netspeed', 'full', '-gpu', 'swiftshader_indirect', '-no-snapshot')
     if (Get-Command Sync-EmulatorCameraConfig -ErrorAction SilentlyContinue) {
         $camSync = Sync-EmulatorCameraConfig -TargetAvd $TargetAvd
         if ($camSync -and $camSync.Front) {
@@ -99,7 +99,13 @@ function New-EmulatorLaunchArgs {
 function Connect-AndroidPreviewDevice {
     param([switch]$UseColdBoot)
 
-    Write-Host "=== 2. Checking / Launching Android Device ($avdName) ===" -ForegroundColor Cyan
+    $targetAvd = if (Get-Command Resolve-TargetAvdName -ErrorAction SilentlyContinue) {
+        Resolve-TargetAvdName -PreferredAvd $avdName
+    } else {
+        $avdName
+    }
+
+    Write-Host "=== 2. Checking / Launching Android Device ($targetAvd) ===" -ForegroundColor Cyan
     $devices = @(Get-ConnectedAdbDevices)
     if ($devices.Count -gt 0) {
         $label = $devices -join ', '
@@ -111,8 +117,8 @@ function Connect-AndroidPreviewDevice {
         throw "No physical ADB device attached and emulator.exe not found at $emulatorExe."
     }
 
-    Write-Host "Launching Compact Phone Emulator ($avdName) without Android Studio..." -ForegroundColor Cyan
-    $emuArgs = @(New-EmulatorLaunchArgs -TargetAvd $avdName -UseColdBoot:$UseColdBoot)
+    Write-Host "Launching Compact Phone Emulator ($targetAvd) without Android Studio..." -ForegroundColor Cyan
+    $emuArgs = @(New-EmulatorLaunchArgs -TargetAvd $targetAvd -UseColdBoot:$UseColdBoot)
     Start-Process -FilePath $emulatorExe -ArgumentList $emuArgs -WindowStyle Normal
     Write-Host "Waiting for Android emulator to boot..."
     Start-Sleep -Seconds 3
@@ -131,9 +137,10 @@ function Configure-AdbPortsAndGps {
         & $adbExe -s $serial reverse tcp:8081 tcp:8081 | Out-Null
         & $adbExe -s $serial reverse tcp:1999 tcp:1999 | Out-Null
         if ($serial -match '^emulator-\d+$') {
-            & $adbExe -s $serial shell wm density 180 2>$null | Out-Null
+            & $adbExe -s $serial shell wm density reset 2>$null | Out-Null
+            & $adbExe -s $serial shell settings put system font_scale 1.15 2>$null | Out-Null
             & $adbExe -s $serial emu geo fix 123.2842 8.5147 | Out-Null
-            Write-Host "[OK] [$serial] GPS locked to Katipunan (8.5147, 123.2842), 180dpi compact scale, and ports 8081/1999 bridged." -ForegroundColor Green
+            Write-Host "[OK] [$serial] GPS locked to Katipunan (8.5147, 123.2842), Medium-Large display/font (default dpi, font_scale=1.15), and ports 8081/1999 bridged." -ForegroundColor Green
         } elseif ($serial -match '^\d+\.\d+\.\d+\.\d+:\d+$' -or $serial -match '^adb-.*_adb-tls-connect') {
             Write-Host "[OK] [$serial] Wireless physical device ports 8081/1999 bridged via Wi-Fi ADB." -ForegroundColor Green
         } else {
@@ -189,7 +196,7 @@ function Invoke-GradleWrapper {
     }
     Push-Location (Join-Path $mobileRoot 'android')
     try {
-        & .\gradlew.bat @finalArgs
+        & .\gradlew.bat @finalArgs | Out-Host
         if ($LASTEXITCODE -ne 0) {
             throw "Gradle $($finalArgs -join ' ') failed with exit code $LASTEXITCODE"
         }
@@ -212,7 +219,7 @@ function Invoke-GradleBuild {
     if ($BuildMode -eq 'HardRebuild') {
         Write-Host "=== 4A. Hard Rebuild: Stopping Gradle Daemons & Cleaning Android Native Project ===" -ForegroundColor Cyan
         $activeGradles = @(Get-CimInstance Win32_Process -Filter "Name='java.exe'" -ErrorAction SilentlyContinue | Where-Object {
-            $_.CommandLine -match 'ResQTrackMobileV2\\android' -or $_.CommandLine -match 'GradleDaemon'
+            $_.CommandLine -match '(ResQTrackPureMobile|ResQTrackMobileV2)\\android' -or $_.CommandLine -match 'GradleDaemon'
         })
         $gradlewBat = Join-Path $mobileRoot 'android\gradlew.bat'
         if (Test-Path $gradlewBat) {
@@ -225,7 +232,7 @@ function Invoke-GradleBuild {
             }
         }
         $stillBusy = @(Get-CimInstance Win32_Process -Filter "Name='java.exe'" -ErrorAction SilentlyContinue | Where-Object {
-            $_.CommandLine -match 'ResQTrackMobileV2\\android'
+            $_.CommandLine -match '(ResQTrackPureMobile|ResQTrackMobileV2)\\android'
         })
         if ($stillBusy.Count -gt 0) {
             $pids = ($stillBusy | Select-Object -ExpandProperty ProcessId) -join ', '
@@ -233,9 +240,9 @@ function Invoke-GradleBuild {
         }
         Push-Location $mobileRoot
         try {
-            & npx expo prebuild --platform android --clean
+            & npx.cmd expo prebuild --platform android --clean | Out-Host
             if ($LASTEXITCODE -ne 0) {
-                throw "Expo prebuild --clean failed with exit code $LASTEXITCODE. If Windows reports EBUSY, pause OneDrive sync on ResQTrackMobileV2\android or close any terminal inside android\ and retry."
+                throw "Expo prebuild --clean failed with exit code $LASTEXITCODE. If Windows reports EBUSY, pause OneDrive sync on ResQTrackPureMobile\android or close any terminal inside android\ and retry."
             }
         } finally {
             Pop-Location
@@ -362,14 +369,14 @@ function Start-ExpoMetro {
     Write-Host "=== 6. Starting Expo Metro Dev Server (hot reload, port 8081, host=$HostMode) ===" -ForegroundColor Cyan
     Push-Location $mobileRoot
     try {
-        $expoArgs = @('expo', 'start', '--port', '8081')
+        $expoArgs = @('expo', 'start', '--dev-client', '--port', '8081')
         if ($HostMode -eq 'lan') {
             $expoArgs += @('--host', 'lan')
         }
         if ($ClearCache) {
             $expoArgs += '--clear'
         }
-        & npx @expoArgs
+        & npx.cmd @expoArgs
     } finally {
         Pop-Location
     }
@@ -409,8 +416,7 @@ function Invoke-PreviewDevFlow {
     $devices = @(Connect-AndroidPreviewDevice -UseColdBoot:$UseColdBoot)
     Configure-AdbPortsAndGps -DeviceSerials $devices
 
-    $physicalCount = @($devices | Where-Object { $_ -notmatch '^emulator-\d+$' }).Count
-    $autoEmuOnly = $DoEmulatorOnly -or ($physicalCount -eq 0)
+    $autoEmuOnly = [bool]$DoEmulatorOnly
 
     $targetApk = $debugApkPath
     if ($DoHardRebuild) {
@@ -471,7 +477,12 @@ function Stop-StaleMetroPort8081 {
 }
 
 function Connect-ExistingBuiltEmulatorOnly {
-    Write-Host "=== 2. Attaching or Launching Existing Built Emulator ($avdName) ===" -ForegroundColor Cyan
+    $preferredAvd = if (Get-Command Resolve-TargetAvdName -ErrorAction SilentlyContinue) {
+        Resolve-TargetAvdName -PreferredAvd $avdName
+    } else {
+        $avdName
+    }
+    Write-Host "=== 2. Attaching or Launching Existing Built Emulator ($preferredAvd) ===" -ForegroundColor Cyan
     $runningEmus = @(Get-ConnectedAdbDevices | Where-Object { $_ -match '^emulator-\d+$' })
     if ($runningEmus.Count -gt 0) {
         $label = $runningEmus -join ', '
@@ -498,10 +509,25 @@ function Connect-ExistingBuiltEmulatorOnly {
         }
     }
     if ($builtAvds.Count -eq 0) {
+        $avdHome = if (Get-Command Get-AvdHomePath -ErrorAction SilentlyContinue) {
+            Get-AvdHomePath
+        } elseif (-not [string]::IsNullOrWhiteSpace($env:ANDROID_AVD_HOME)) {
+            $env:ANDROID_AVD_HOME
+        } else {
+            Join-Path $env:USERPROFILE '.android\avd'
+        }
+        if (Test-Path -LiteralPath $avdHome -PathType Container) {
+            $iniFiles = @(Get-ChildItem -LiteralPath $avdHome -Filter '*.ini' -File -ErrorAction SilentlyContinue | Sort-Object Name)
+            foreach ($ini in $iniFiles) {
+                $builtAvds += $ini.BaseName
+            }
+        }
+    }
+    if ($builtAvds.Count -eq 0) {
         throw "No existing Android AVD found. Run preview-mobile.bat and create an emulator AVD first."
     }
 
-    $targetAvd = if ($builtAvds -contains $avdName) { $avdName } else { $builtAvds[0] }
+    $targetAvd = if ($builtAvds -contains $preferredAvd) { $preferredAvd } else { $builtAvds[0] }
     Write-Host "Launching Existing Built Emulator ($targetAvd)..." -ForegroundColor Cyan
     $emuArgs = @(New-EmulatorLaunchArgs -TargetAvd $targetAvd)
     Start-Process -FilePath $emulatorExe -ArgumentList $emuArgs -WindowStyle Normal
@@ -617,7 +643,7 @@ function Invoke-MobileVerificationChecks {
         Write-Host "[OK] TypeScript check passed." -ForegroundColor Green
 
         Write-Host "[i] 2/3 Running npx expo-doctor..." -ForegroundColor Cyan
-        & npx --yes expo-doctor
+        & npx.cmd --yes expo-doctor
         if ($LASTEXITCODE -ne 0) {
             throw "expo-doctor reported issues (exit code $LASTEXITCODE)"
         }

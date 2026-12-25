@@ -3,8 +3,8 @@
 
 import React from 'react';
 import { Redirect, Stack } from 'expo-router';
-import { useSession } from '@/hooks/useSession';
-import { COLORS } from '@/theme/tokens';
+import { useSession } from '@/Hooks/useSession';
+import { COLORS } from '@/LayoutStyles/tokens';
 
 const AuthLayout: React.FC = () => {
   const { session, isLoading } = useSession();
