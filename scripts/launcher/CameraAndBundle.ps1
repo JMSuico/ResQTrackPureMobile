@@ -1,4 +1,56 @@
-﻿function Get-HostWebcamList {
+﻿function Get-AvdHomePath {
+    if (-not [string]::IsNullOrWhiteSpace($env:ANDROID_AVD_HOME)) {
+        return $env:ANDROID_AVD_HOME
+    }
+    return (Join-Path $env:USERPROFILE '.android\avd')
+}
+
+function Resolve-TargetAvdName {
+    param(
+        [string]$PreferredAvd = 'ResQTrack_Pixel8_API37'
+    )
+
+    $preferred = if (-not [string]::IsNullOrWhiteSpace($PreferredAvd)) { $PreferredAvd.Trim() } else { 'ResQTrack_Pixel8_API37' }
+    $avdHome = Get-AvdHomePath
+
+    if (Test-Path -LiteralPath (Join-Path $avdHome "$preferred.ini")) {
+        return $preferred
+    }
+
+    if ((Get-Variable -Name emulatorExe -ErrorAction SilentlyContinue) -and -not [string]::IsNullOrWhiteSpace($emulatorExe) -and (Test-Path -LiteralPath $emulatorExe)) {
+        $prevPref = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            $avdListRaw = & $emulatorExe -list-avds 2>&1 | Out-String
+        } finally {
+            $ErrorActionPreference = $prevPref
+        }
+        $builtAvds = @()
+        foreach ($line in ($avdListRaw -split "`r?`n")) {
+            $trimmed = $line.Trim()
+            if ($trimmed -and $trimmed -notmatch '^(INFO|WARNING|ERROR)\b') {
+                $builtAvds += $trimmed
+            }
+        }
+        if ($builtAvds -contains $preferred) {
+            return $preferred
+        }
+        if ($builtAvds.Count -gt 0) {
+            return $builtAvds[0]
+        }
+    }
+
+    if (Test-Path -LiteralPath $avdHome -PathType Container) {
+        $iniFiles = @(Get-ChildItem -LiteralPath $avdHome -Filter '*.ini' -File -ErrorAction SilentlyContinue | Sort-Object Name)
+        if ($iniFiles.Count -gt 0) {
+            return $iniFiles[0].BaseName
+        }
+    }
+
+    return $preferred
+}
+
+function Get-HostWebcamList {
     param(
         [string]$TargetAvd = $avdName
     )
@@ -7,7 +59,7 @@
         throw "emulator.exe not found at $emulatorExe. Verify Android SDK installation."
     }
 
-    $effectiveAvd = if ($TargetAvd) { $TargetAvd } else { $avdName }
+    $effectiveAvd = if ($TargetAvd) { $TargetAvd } else { Resolve-TargetAvdName -PreferredAvd $avdName }
     $prevPref = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try {
@@ -39,8 +91,17 @@ function Sync-EmulatorCameraConfig {
     )
 
     $effectiveAvd = if ($TargetAvd) { $TargetAvd } else { $avdName }
-    $configPath = Join-Path $env:USERPROFILE ".android\avd\$effectiveAvd.avd\config.ini"
-    if (-not (Test-Path $configPath)) {
+    $avdHome = if (-not [string]::IsNullOrWhiteSpace($env:ANDROID_AVD_HOME)) { $env:ANDROID_AVD_HOME } else { Join-Path $env:USERPROFILE '.android\avd' }
+    $configPath = Join-Path $avdHome "$effectiveAvd.avd\config.ini"
+    if (-not (Test-Path -LiteralPath $configPath)) {
+        $fallbackAvd = Resolve-TargetAvdName -PreferredAvd $effectiveAvd
+        $fallbackConfigPath = Join-Path $avdHome "$fallbackAvd.avd\config.ini"
+        if ($fallbackAvd -ne $effectiveAvd -and (Test-Path -LiteralPath $fallbackConfigPath)) {
+            $effectiveAvd = $fallbackAvd
+            $configPath = $fallbackConfigPath
+        }
+    }
+    if (-not (Test-Path -LiteralPath $configPath)) {
         throw "AVD config.ini not found at $configPath"
     }
 
@@ -138,7 +199,7 @@ function Get-DeviceCameraHardwareReport {
         $modelRaw = & $adbExe -s $Serial shell getprop ro.product.model 2>&1 | Out-String
         $camRaw = & $adbExe -s $Serial shell dumpsys media.camera 2>&1 | Out-String
         $pkgRaw = & $adbExe -s $Serial shell dumpsys package $appPackageId 2>&1 | Out-String
-        $appOpsRaw = & $adbExe -s $Serial shell appops get $appPackageId CAMERA 2>&1 | Out-String
+        $appOpsRaw = ((& $adbExe -s $Serial shell appops get $appPackageId CAMERA 2>&1) | ForEach-Object { "$_" }) -join "`n"
         $sensorRaw = & $adbExe -s $Serial shell dumpsys sensor_privacy 2>&1 | Out-String
     } finally {
         $ErrorActionPreference = $prevPref
@@ -199,6 +260,8 @@ function Get-DeviceCameraHardwareReport {
         $appOpsMode = $Matches[1].ToLower()
     } elseif ($appOpsRaw -match 'No operations') {
         $appOpsMode = 'default'
+    } elseif ($appOpsRaw -match 'No UID for') {
+        $appOpsMode = 'not-installed'
     } elseif ($appOpsRaw.Trim()) {
         $appOpsMode = $appOpsRaw.Trim()
     }
@@ -684,9 +747,11 @@ function Restart-RunningEmulatorIfConfirmed {
         [string]$BackCamera = ''
     )
 
+    $effectiveAvd = Resolve-TargetAvdName -PreferredAvd $(if ($TargetAvd) { $TargetAvd } else { $avdName })
+
     $runningEmus = @(Get-ConnectedAdbDevices | Where-Object { $_ -match '^emulator-\d+$' })
     if ($runningEmus.Count -eq 0) {
-        Write-Host "[i] No emulator currently running. Next launch of $TargetAvd will use the updated camera config." -ForegroundColor Cyan
+        Write-Host "[i] No emulator currently running. Next launch of $effectiveAvd will use the updated camera config." -ForegroundColor Cyan
         return
     }
 
@@ -718,8 +783,8 @@ function Restart-RunningEmulatorIfConfirmed {
         if ($remaining.Count -eq 0) { break }
     }
 
-    Write-Host "Booting emulator ($TargetAvd) with updated camera settings..." -ForegroundColor Cyan
-    $emuArgs = @('-avd', $TargetAvd, '-netdelay', 'none', '-netspeed', 'full', '-gpu', 'swiftshader_indirect', '-no-snapshot')
+    Write-Host "Booting emulator ($effectiveAvd) with updated camera settings..." -ForegroundColor Cyan
+    $emuArgs = @('-avd', $effectiveAvd, '-netdelay', 'none', '-netspeed', 'full', '-gpu', 'swiftshader_indirect', '-no-snapshot')
     if ($FrontCamera) { $emuArgs += @('-camera-front', $FrontCamera) }
     if ($BackCamera) { $emuArgs += @('-camera-back', $BackCamera) }
     Start-Process -FilePath $emulatorExe -ArgumentList $emuArgs -WindowStyle Normal
@@ -750,7 +815,8 @@ function Restart-RunningEmulatorIfConfirmed {
     foreach ($newEmu in $newEmus) {
         & $adbExe -s $newEmu reverse tcp:8081 tcp:8081 | Out-Null
         & $adbExe -s $newEmu reverse tcp:1999 tcp:1999 | Out-Null
-        & $adbExe -s $newEmu shell wm density 180 2>$null | Out-Null
+        & $adbExe -s $newEmu shell wm density reset 2>$null | Out-Null
+        & $adbExe -s $newEmu shell settings put system font_scale 1.15 2>$null | Out-Null
         & $adbExe -s $newEmu emu geo fix 123.2842 8.5147 | Out-Null
         $null = Enable-DeviceCameras -Serial $newEmu -QuietOnSuccess
     }
@@ -879,8 +945,9 @@ function Show-AllConnectedDeviceProfiles {
 
 function Show-CameraAndWebcamManagerMenu {
     while ($true) {
+        $activeAvd = Resolve-TargetAvdName -PreferredAvd $avdName
         Write-Section "CAMERA, WEBCAM & DEV BUNDLE MANAGER"
-        Write-Host "  AVD Target : $avdName" -ForegroundColor DarkGray
+        Write-Host "  AVD Target : $activeAvd" -ForegroundColor DarkGray
         Write-Host "  App Pkg    : $appPackageId" -ForegroundColor DarkGray
         Write-Host "--------------------------------------------------------------------------------" -ForegroundColor DarkGray
         Write-Host "  [1] Configure Emulator Front=webcam0 + Back=virtualscene (BOTH Front & Back active - Recommended) + Restart" -ForegroundColor Green
@@ -899,22 +966,22 @@ function Show-CameraAndWebcamManagerMenu {
         try {
             switch ($choice) {
                 '1' {
-                    $res = Sync-EmulatorCameraConfig -TargetAvd $avdName -FrontMode 'auto' -BackMode 'auto'
+                    $res = Sync-EmulatorCameraConfig -TargetAvd $activeAvd -FrontMode 'auto' -BackMode 'auto'
                     Write-Host "[OK] AVD '$($res.AvdName)' camera config: Front=$($res.Front), Back=$($res.Back) (Changed=$($res.Changed))" -ForegroundColor Green
                     if ($res.WebcamName) {
                         Write-Host "     Host Webcam: $($res.WebcamLabel) -> $($res.WebcamName)" -ForegroundColor DarkGray
                     }
-                    Restart-RunningEmulatorIfConfirmed -TargetAvd $avdName -ConfigChanged $res.Changed -FrontCamera $res.Front -BackCamera $res.Back
+                    Restart-RunningEmulatorIfConfirmed -TargetAvd $res.AvdName -ConfigChanged $res.Changed -FrontCamera $res.Front -BackCamera $res.Back
                     Pause-Launcher
                 }
                 '2' {
-                    $res = Sync-EmulatorCameraConfig -TargetAvd $avdName -FrontMode 'webcam0' -BackMode 'webcam0'
+                    $res = Sync-EmulatorCameraConfig -TargetAvd $activeAvd -FrontMode 'webcam0' -BackMode 'webcam0'
                     Write-Host "[OK] AVD '$($res.AvdName)' camera config: Front=$($res.Front), Back=$($res.Back) (Changed=$($res.Changed))" -ForegroundColor Green
                     if ($res.WebcamName) {
                         Write-Host "     Host Webcam: $($res.WebcamLabel) -> $($res.WebcamName)" -ForegroundColor DarkGray
                     }
                     Write-Host "[i] Note: On Windows single-webcam hosts, QEMU may assign webcam0 to Back only (FrontCount=0, BackCount=1). Use [1] for both Front+Back." -ForegroundColor Yellow
-                    Restart-RunningEmulatorIfConfirmed -TargetAvd $avdName -ConfigChanged $res.Changed -FrontCamera $res.Front -BackCamera $res.Back
+                    Restart-RunningEmulatorIfConfirmed -TargetAvd $res.AvdName -ConfigChanged $res.Changed -FrontCamera $res.Front -BackCamera $res.Back
                     Pause-Launcher
                 }
                 '3' {
@@ -936,7 +1003,7 @@ function Show-CameraAndWebcamManagerMenu {
                 }
                 '5' {
                     Write-Host "=== Host Laptop Webcam Hardware Status ===" -ForegroundColor Cyan
-                    $webcams = @(Get-HostWebcamList -TargetAvd $avdName)
+                    $webcams = @(Get-HostWebcamList -TargetAvd $activeAvd)
                     if ($webcams.Count -eq 0) {
                         Write-Host "[!] No host webcams detected via -webcam-list." -ForegroundColor Yellow
                     } else {
@@ -944,10 +1011,10 @@ function Show-CameraAndWebcamManagerMenu {
                             Write-Host ("  [OK] {0} : {1} (Format: {2})" -f $wc.Label, $wc.Name, $wc.Format) -ForegroundColor Green
                         }
                     }
-                    $cfgPath = Join-Path $env:USERPROFILE ".android\avd\$avdName.avd\config.ini"
-                    if (Test-Path $cfgPath) {
+                    $cfgPath = Join-Path (Get-AvdHomePath) "$activeAvd.avd\config.ini"
+                    if (Test-Path -LiteralPath $cfgPath) {
                         $camLines = Select-String -Path $cfgPath -Pattern '^\s*hw\.camera\.(front|back)\s*=' -ErrorAction SilentlyContinue
-                        Write-Host "  Current AVD config ($avdName):" -ForegroundColor DarkGray
+                        Write-Host "  Current AVD config ($activeAvd):" -ForegroundColor DarkGray
                         foreach ($cl in $camLines) {
                             Write-Host "    $($cl.Line.Trim())" -ForegroundColor White
                         }

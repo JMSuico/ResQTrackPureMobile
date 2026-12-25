@@ -7,13 +7,13 @@ import * as Location from 'expo-location';
 import {
   resolveStreetAddressAsync,
   resolveStreetAddressSync,
-} from '@/shared-domain/addressResolver';
+} from '@/Libs/Domain/addressResolver';
 import {
   isValidGeoCoords,
   isWithinKatipunanBounds,
   KATIPUNAN_BASE_COORDS
-} from '@/shared-domain/mapAccuracy';
-import { formatLocationPlusCode } from '@/shared-domain/plusCode';
+} from '@/Libs/Domain/mapAccuracy';
+import { formatLocationPlusCode } from '@/Libs/Domain/plusCode';
 
 export type GpsSignalQuality = 'searching' | 'excellent' | 'good' | 'fair' | 'poor';
 

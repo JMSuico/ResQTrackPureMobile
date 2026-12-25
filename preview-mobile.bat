@@ -1,6 +1,6 @@
 @echo off
 setlocal enabledelayedexpansion
-title ResQTrack Mobile & Shared Engine Dev Launcher
+title ResQTrack Mobile ^& Shared Engine Dev Launcher
 
 REM Options loaded in interactive menu:
 REM   1..7 Emulator/Rebuild/Refresh/CLI/Tests/Exit/Shared DB

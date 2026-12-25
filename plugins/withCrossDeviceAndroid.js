@@ -3,6 +3,7 @@ const {
   withAndroidManifest,
   withAppBuildGradle,
   withGradleProperties,
+  withProjectBuildGradle,
 } = require("@expo/config-plugins");
 
 const OPTIONAL_HARDWARE_FEATURES = [
@@ -92,7 +93,7 @@ function configureShortCMakeBuildGradle(contents) {
   if (!next.includes("CMAKE_OBJECT_PATH_MAX")) {
     next = next.replace(
       /(defaultConfig\s*\{[\s\S]*?versionName\s+"[^"]+")/,
-      `$1\n        externalNativeBuild {\n            cmake {\n                arguments "-DCMAKE_OBJECT_PATH_MAX=140"\n            }\n        }`
+      `$1\n        externalNativeBuild {\n            cmake {\n                arguments "-DCMAKE_OBJECT_PATH_MAX=80"\n            }\n        }`
     );
   }
 
@@ -104,6 +105,46 @@ function configureShortCMakeBuildGradle(contents) {
   }
 
   return next;
+}
+
+/**
+ * Configures short CMake staging directories and object-path hashing across all
+ * Android library subprojects (such as :react-native-reanimated) on Windows so
+ * Ninja never hits 260-char MAX_PATH mkdir failures inside node_modules/.cxx.
+ */
+function configureSubprojectsShortCMake(contents) {
+  if (contents.includes("RESQ_SHORT_CMAKE_SUBPROJECTS")) {
+    return contents;
+  }
+
+  const block = [
+    "",
+    "// RESQ_SHORT_CMAKE_SUBPROJECTS: keep Windows CMake/Ninja paths under MAX_PATH",
+    "subprojects { subproject ->",
+    "  if (System.getProperty(\"os.name\").toLowerCase().contains(\"win\")) {",
+    "    subproject.plugins.withId(\"com.android.library\") {",
+    "      def shortName = subproject.name.replaceAll(\"[^A-Za-z0-9]\", \"\")",
+    "      if (shortName.length() > 14) { shortName = shortName.substring(0, 14) }",
+    "      subproject.android {",
+    "        defaultConfig {",
+    "          externalNativeBuild {",
+    "            cmake {",
+    "              arguments \"-DCMAKE_OBJECT_PATH_MAX=80\"",
+    "            }",
+    "          }",
+    "        }",
+    "        externalNativeBuild {",
+    "          cmake {",
+    "            buildStagingDirectory = file(\"C:/_r/s/\" + shortName)",
+    "          }",
+    "        }",
+    "      }",
+    "    }",
+    "  }",
+    "}",
+  ].join("\n");
+
+  return contents + block + "\n";
 }
 
 /**
@@ -142,6 +183,15 @@ function withCrossDeviceAndroid(config) {
   nextConfig = withAppBuildGradle(nextConfig, (modConfig) => {
     if (modConfig.modResults.language === "groovy") {
       modConfig.modResults.contents = configureShortCMakeBuildGradle(
+        modConfig.modResults.contents
+      );
+    }
+    return modConfig;
+  });
+
+  nextConfig = withProjectBuildGradle(nextConfig, (modConfig) => {
+    if (modConfig.modResults.language === "groovy") {
+      modConfig.modResults.contents = configureSubprojectsShortCMake(
         modConfig.modResults.contents
       );
     }

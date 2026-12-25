@@ -34,12 +34,31 @@ function Resolve-ResQAdbExe {
 }
 
 function Resolve-ResQRootPath {
-    if ((Get-Variable -Name resqRoot -ErrorAction SilentlyContinue) -and -not [string]::IsNullOrWhiteSpace($resqRoot)) {
+    param(
+        [string]$ParentRoot = ''
+    )
+
+    if ([string]::IsNullOrWhiteSpace($ParentRoot) -and (Get-Variable -Name resqRoot -ErrorAction SilentlyContinue) -and -not [string]::IsNullOrWhiteSpace($resqRoot)) {
         return $resqRoot
     }
-    $scriptsDir = Split-Path -Parent $PSScriptRoot
-    $mobRoot = Split-Path -Parent $scriptsDir
-    return (Join-Path (Split-Path -Parent $mobRoot) 'ResQ')
+
+    $effectiveParent = if (-not [string]::IsNullOrWhiteSpace($ParentRoot)) {
+        $ParentRoot
+    } else {
+        Split-Path -Parent (Resolve-ResQMobileRootPath)
+    }
+
+    $preferred = Join-Path $effectiveParent 'ResQ'
+    if (Test-Path -LiteralPath $preferred -PathType Container) {
+        return $preferred
+    }
+
+    $alternate = Join-Path $effectiveParent 'INCIDENT AI SYSTEM DETECTION'
+    if (Test-Path -LiteralPath $alternate -PathType Container) {
+        return $alternate
+    }
+
+    return $preferred
 }
 
 function Resolve-ResQMobileRootPath {

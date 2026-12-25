@@ -5,9 +5,9 @@ import React from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { Redirect } from 'expo-router';
 import { ShieldAlert } from 'lucide-react-native';
-import { useSession } from '@/hooks/useSession';
-import { buildFluidContainerStyle, useResponsiveLayout } from '@/theme/responsive';
-import { COLORS, SPACING } from '@/theme/tokens';
+import { useSession } from '@/Hooks/useSession';
+import { buildFluidContainerStyle, useResponsiveLayout } from '@/LayoutStyles/responsive';
+import { COLORS, SPACING } from '@/LayoutStyles/tokens';
 
 const IndexGateScreen: React.FC = () => {
   const layout = useResponsiveLayout();

@@ -4,13 +4,15 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as Location from 'expo-location';
-import { sendDistressBeacon } from '@/api/reportsApi';
+import { sendDistressBeacon } from '@/Endpoints/reportsApi';
 import {
+  buildBeaconLocationLabel,
   getActiveBeaconReportId,
+  releaseBeaconPingSlot,
   startBackgroundDistressBeacon,
   stopBackgroundDistressBeacon,
-} from '@/services/backgroundBeaconTask';
-import { encodePlusCode, formatLocationPlusCode } from '@/shared-domain/plusCode';
+  tryAcquireBeaconPingSlot,
+} from '@/Libs/Services/backgroundBeaconTask';
 
 const BEACON_INTERVAL_MS = 60_000;
 
@@ -27,14 +29,6 @@ export interface UseDistressBeaconResult {
   stopBeacon: () => Promise<void>;
   pingNow: (reportIdOverride?: string) => Promise<boolean>;
 }
-
-const buildLocationLabel = (latitude: number, longitude: number): string => {
-  const shortCode = formatLocationPlusCode(latitude, longitude, true);
-  const plusCode = shortCode || encodePlusCode(latitude, longitude, 11);
-  return plusCode
-    ? `${plusCode} (1-BPM Live Beacon)`
-    : `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`;
-};
 
 const acquireFreshGpsFix = async (): Promise<Location.LocationObject | null> => {
   const permission = await Location.getForegroundPermissionsAsync();
@@ -64,6 +58,7 @@ export const useDistressBeacon = (
   const inFlightPingRef = useRef<boolean>(false);
   const isMountedRef = useRef<boolean>(true);
   const activeReportIdRef = useRef<string | null>(opts.activeIncidentId);
+  const wasActiveRef = useRef<boolean>(false);
 
   useEffect(() => {
     activeReportIdRef.current = opts.activeIncidentId;
@@ -101,7 +96,12 @@ export const useDistressBeacon = (
       return false;
     }
 
+    if (!tryAcquireBeaconPingSlot(targetId)) {
+      return false;
+    }
+
     inFlightPingRef.current = true;
+    let succeeded = false;
     try {
       const fix = await acquireFreshGpsFix();
       if (!fix) {
@@ -114,7 +114,7 @@ export const useDistressBeacon = (
       }
 
       const timestamp = Math.round(fix.timestamp || Date.now());
-      const locationLabel = buildLocationLabel(latitude, longitude);
+      const locationLabel = buildBeaconLocationLabel(latitude, longitude);
 
       await sendDistressBeacon(targetId, {
         latitude,
@@ -125,6 +125,7 @@ export const useDistressBeacon = (
         locationLabel,
       });
 
+      succeeded = true;
       if (isMountedRef.current) {
         setBeaconCount((prev) => prev + 1);
         setLastBeaconAt(new Date(timestamp).toISOString());
@@ -133,6 +134,7 @@ export const useDistressBeacon = (
     } catch {
       return false;
     } finally {
+      releaseBeaconPingSlot(targetId, succeeded);
       inFlightPingRef.current = false;
     }
   }, []);
@@ -145,6 +147,7 @@ export const useDistressBeacon = (
       }
 
       activeReportIdRef.current = targetId;
+      wasActiveRef.current = true;
 
       try {
         await startBackgroundDistressBeacon(targetId);
@@ -167,6 +170,7 @@ export const useDistressBeacon = (
   );
 
   const stopBeacon = useCallback(async (): Promise<void> => {
+    wasActiveRef.current = false;
     clearForegroundInterval();
     if (isMountedRef.current) {
       setIsActive(false);
@@ -174,8 +178,11 @@ export const useDistressBeacon = (
     await stopBackgroundDistressBeacon();
   }, [clearForegroundInterval]);
 
+  const shouldBeActive = Boolean(opts.enabled && opts.activeIncidentId);
+
   useEffect(() => {
-    if (opts.enabled && opts.activeIncidentId) {
+    if (shouldBeActive && opts.activeIncidentId) {
+      wasActiveRef.current = true;
       void startBeacon(opts.activeIncidentId);
       return () => {
         clearForegroundInterval();
@@ -186,9 +193,12 @@ export const useDistressBeacon = (
     if (isMountedRef.current) {
       setIsActive(false);
     }
-    void stopBackgroundDistressBeacon();
+    if (wasActiveRef.current) {
+      wasActiveRef.current = false;
+      void stopBackgroundDistressBeacon();
+    }
     return undefined;
-  }, [opts.enabled, opts.activeIncidentId, startBeacon, clearForegroundInterval]);
+  }, [shouldBeActive, opts.activeIncidentId, startBeacon, clearForegroundInterval]);
 
   return {
     isActive,

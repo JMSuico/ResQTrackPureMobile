@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const mobileRoot = path.resolve(__dirname, '..');
-const tsSourcePath = path.join(mobileRoot, 'src', 'shared-domain', 'deviceCapabilities.ts');
+const tsSourcePath = path.join(mobileRoot, 'src', 'Libs', 'Domain', 'deviceCapabilities.ts');
 const tscBinPath = path.join(mobileRoot, 'node_modules', 'typescript', 'bin', 'tsc');
 const tempOutDir = path.join(os.tmpdir(), 'resq_flex_test');
 

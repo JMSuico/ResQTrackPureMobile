@@ -7,17 +7,17 @@ import { StyleSheet, View } from 'react-native';
 import { Redirect, Tabs, router } from 'expo-router';
 import {
   ClipboardList,
-  FileText,
   Navigation,
+  NotebookText,
   Send,
   ShieldAlert,
   User,
   Users,
 } from 'lucide-react-native';
-import { DraggableBottomDock } from '@/components/ui/DraggableBottomDock';
-import { useSession } from '@/hooks/useSession';
-import { resolveAgency } from '@/shared-domain/uiSecurityHelpers';
-import { COLORS } from '@/theme/tokens';
+import { DraggableBottomDock } from '@/Shared/DraggableBottomDock';
+import { useSession } from '@/Hooks/useSession';
+import { resolveAgency } from '@/Libs/Domain/uiSecurityHelpers';
+import { COLORS } from '@/LayoutStyles/tokens';
 
 type AgencyCode = 'RHU' | 'FIRE' | 'PNP';
 
@@ -40,6 +40,8 @@ const STANDARD_ROUTE_ORDER: readonly string[] = [
   'my-reports',
   'profile',
 ];
+
+const HIDDEN_ROUTES: readonly string[] = ['messages'];
 
 const resolveAgencyAccent = (agency: AgencyCode): string => {
   if (agency === 'FIRE') return COLORS.agencyFireLight;
@@ -97,6 +99,7 @@ export const ResponderTabsLayout = (): React.ReactElement => {
             {...props}
             accentColor={accentColor}
             routeOrder={routeOrder}
+            hiddenRoutes={HIDDEN_ROUTES}
           />
         )}
         screenOptions={{
@@ -152,7 +155,7 @@ export const ResponderTabsLayout = (): React.ReactElement => {
         options={{
           title: reportsTitle,
           tabBarIcon: ({ color, size }) => (
-            <FileText color={color} size={size} />
+            <NotebookText color={color} size={size} />
           ),
         }}
       />
@@ -161,6 +164,13 @@ export const ResponderTabsLayout = (): React.ReactElement => {
         options={{
           title: 'Profile',
           tabBarIcon: ({ color, size }) => <User color={color} size={size} />,
+        }}
+      />
+      <Tabs.Screen
+        name="messages"
+        options={{
+          href: null,
+          tabBarItemStyle: { display: 'none' },
         }}
       />
       </Tabs>

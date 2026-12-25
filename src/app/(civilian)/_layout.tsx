@@ -5,11 +5,11 @@ import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Redirect, Tabs, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Camera, FileText, Home, Map, Radio, User } from 'lucide-react-native';
-import { DraggableBottomDock } from '@/components/ui/DraggableBottomDock';
-import { useDistressBeacon } from '@/hooks/useDistressBeacon';
-import { useSession } from '@/hooks/useSession';
-import { COLORS, RADII, SPACING } from '@/theme/tokens';
+import { Camera, FileClock, Home, Map, Radio, User } from 'lucide-react-native';
+import { DraggableBottomDock } from '@/Shared/DraggableBottomDock';
+import { useDistressBeacon } from '@/Hooks/useDistressBeacon';
+import { useSession } from '@/Hooks/useSession';
+import { COLORS, RADII, SPACING } from '@/LayoutStyles/tokens';
 
 const TERMINAL_STATUSES = new Set(['Resolved', 'Closed', 'Rejected']);
 
@@ -96,7 +96,7 @@ const CivilianLayout: React.FC = () => {
             name="my-reports"
             options={{
               title: 'My Reports',
-              tabBarIcon: ({ color, size }) => <FileText size={size} color={color} />,
+              tabBarIcon: ({ color, size }) => <FileClock size={size} color={color} />,
             }}
           />
           <Tabs.Screen
